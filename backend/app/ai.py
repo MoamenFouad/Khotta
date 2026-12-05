@@ -19,8 +19,8 @@ from .models import ChatMessage, PendingAction, Project, Task, User, utcnow
 
 log = logging.getLogger("khotta.ai")
 
-WEEKDAYS_AR = ["الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت", "الحد"]
-PRIORITY_AR = {"low": "عادية", "medium": "متوسطة", "high": "مهمة", "urgent": "مستعجلة"}
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+PRIORITY_LABEL = {"low": "Low", "medium": "Medium", "high": "High", "urgent": "Urgent"}
 
 
 class AIError(Exception):
@@ -35,16 +35,16 @@ class AIError(Exception):
 def _headers() -> dict:
     key = get_settings().ai_api_key
     if not key:
-        raise AIError(503, "المساعد مش متوصل لسه: ضيف AI_API_KEY في إعدادات السيرفر")
+        raise AIError(503, "The assistant isn't connected yet: add AI_API_KEY to the server settings")
     return {"Authorization": f"Bearer {key}"}
 
 
 def _raise_for(resp: httpx.Response):
     if resp.status_code == 429:
-        raise AIError(429, "المساعد خلّص الحد المجاني للدقيقة دي، جرب كمان شوية")
+        raise AIError(429, "The assistant hit the free-tier limit for now. Try again in a minute.")
     if resp.status_code >= 400:
         log.warning("AI provider error %s: %s", resp.status_code, resp.text[:500])
-        raise AIError(502, "المساعد مردش دلوقتي، جرب تاني")
+        raise AIError(502, "The assistant didn't answer. Try again.")
 
 
 def transcribe(audio: bytes, filename: str, content_type: str, hint: str = "") -> str:
@@ -153,7 +153,7 @@ def _dt(value, tz: str):
     try:
         d = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError as e:
-        raise S.ServiceError(400, f"تاريخ مش مفهوم: {value}") from e
+        raise S.ServiceError(400, f"Couldn't read the date: {value}") from e
     if d.tzinfo is None:
         if len(str(value)) <= 10:  # date only -> end of that day
             d = d.replace(hour=23, minute=59)
@@ -169,49 +169,57 @@ def _names(db: Session, user: User) -> dict[int, str]:
 def _when(value, tz: str) -> str:
     d = _dt(value, tz)
     if not d:
-        return "من غير معاد"
+        return "no due date"
     d = d.astimezone(ZoneInfo(tz))
     h = d.hour % 12 or 12
-    return f"{WEEKDAYS_AR[d.weekday()]} {d.day}/{d.month} الساعة {h}:{d.minute:02d} {'ص' if d.hour < 12 else 'م'}"
+    return f"{WEEKDAYS[d.weekday()]} {d.strftime('%b')} {d.day}, {h}:{d.minute:02d} {'AM' if d.hour < 12 else 'PM'}"
 
 
 def describe(db: Session, user: User, tool: str, args: dict) -> str:
-    """Human-readable Arabic line for an approval card."""
+    """Human-readable line for an approval card."""
     names = _names(db, user)
-    who = lambda uid: names.get(uid, "مش متعين") if uid else "مش متعين"  # noqa: E731
+    who = lambda uid: names.get(uid, "unassigned") if uid else "unassigned"  # noqa: E731
     proj = lambda pid: (db.get(Project, pid).name if pid and db.get(Project, pid) else f"#{pid}")  # noqa: E731
     task = lambda tid: (db.get(Task, tid).title if tid and db.get(Task, tid) else f"#{tid}")  # noqa: E731
     tz = user.timezone
     if tool == "create_task":
-        return f"تاسك جديدة في «{proj(args.get('project_id'))}»: «{args.get('title')}» ← {who(args.get('assignee_id'))}، {_when(args.get('due_at'), tz)}"
+        return f"New task in {proj(args.get('project_id'))}: “{args.get('title')}” → {who(args.get('assignee_id'))}, {_when(args.get('due_at'), tz)}"
     if tool == "create_plan":
-        lines = [f"خطة لـ«{proj(args.get('project_id'))}» ({len(args.get('tasks', []))} تاسك):"]
+        n = len(args.get("tasks", []))
+        lines = [f"Plan for {proj(args.get('project_id'))} ({n} task{'s' if n != 1 else ''}):"]
         for t in args.get("tasks", []):
-            dep = f" (بعد {', '.join(t.get('depends_on_refs') or [])})" if t.get("depends_on_refs") else ""
-            lines.append(f"• [{t.get('ref')}] {t.get('title')} ← {who(t.get('assignee_id'))}، {_when(t.get('due_at'), tz)}{dep}")
+            dep = f" (after {', '.join(t.get('depends_on_refs') or [])})" if t.get("depends_on_refs") else ""
+            lines.append(f"• [{t.get('ref')}] {t.get('title')} → {who(t.get('assignee_id'))}, {_when(t.get('due_at'), tz)}{dep}")
         return "\n".join(lines)
     if tool == "update_task":
         changes = []
         if "status" in args:
-            changes.append(f"تتنقل لـ«{S.STATUS_AR.get(args['status'], args['status'])}»")
+            changes.append(f"move to {S.STATUS_LABEL.get(args['status'], args['status'])}")
         if "assignee_id" in args:
-            changes.append(f"تتعين لـ{who(args['assignee_id'])}")
+            changes.append(f"assign to {who(args['assignee_id'])}")
         if "due_at" in args:
-            changes.append(f"معادها يبقى {_when(args['due_at'], tz)}")
+            changes.append(f"due {_when(args['due_at'], tz)}")
         if "priority" in args:
-            changes.append(f"أولويتها {PRIORITY_AR.get(args['priority'], args['priority'])}")
+            changes.append(f"priority {PRIORITY_LABEL.get(args['priority'], args['priority'])}")
         if "title" in args:
-            changes.append(f"اسمها يبقى «{args['title']}»")
-        return f"«{task(args.get('task_id'))}»: " + ("، ".join(changes) or "تعديل")
+            changes.append(f"rename to “{args['title']}”")
+        return f"“{task(args.get('task_id'))}”: " + (", ".join(changes) or "edit")
     if tool == "delete_task":
-        return f"مسح «{task(args.get('task_id'))}»"
+        return f"Delete “{task(args.get('task_id'))}”"
     if tool == "add_dependency":
-        return f"«{task(args.get('task_id'))}» تستنى «{task(args.get('depends_on_id'))}» تخلص"
+        return f"“{task(args.get('task_id'))}” waits for “{task(args.get('depends_on_id'))}”"
     if tool == "create_project":
-        members = "، ".join(who(i) for i in args.get("member_ids") or []) or "انت بس"
-        return f"مشروع جديد «{args.get('name')}» مع {members}، الديدلاين {_when(args.get('deadline'), tz)}"
+        members = ", ".join(who(i) for i in args.get("member_ids") or []) or "just you"
+        return f"New project “{args.get('name')}” with {members}, deadline {_when(args.get('deadline'), tz)}"
     if tool == "update_project":
-        return f"تعديل «{proj(args.get('project_id'))}»"
+        changes = []
+        if "name" in args:
+            changes.append(f"rename to “{args['name']}”")
+        if "deadline" in args:
+            changes.append(f"deadline {_when(args['deadline'], tz)}")
+        if args.get("status") == "archived":
+            changes.append("archive")
+        return f"{proj(args.get('project_id'))}: " + (", ".join(changes) or "edit")
     return tool
 
 
@@ -272,7 +280,7 @@ def build_context(db: Session, user: User) -> str:
     now_local = datetime.now(tz)
     names = _names(db, user)
     lines = [
-        f"Now: {now_local.isoformat(timespec='minutes')} ({WEEKDAYS_AR[now_local.weekday()]}), timezone {user.timezone}.",
+        f"Now: {now_local.isoformat(timespec='minutes')} ({now_local.strftime('%A')}), timezone {user.timezone}.",
         f"You are talking to: {user.name} (user id {user.id}).",
         "Team: " + ", ".join(f"{n} (id {i})" for i, n in names.items()),
         "",
@@ -304,23 +312,36 @@ def build_context(db: Session, user: User) -> str:
     return "\n".join(lines)
 
 
-SYSTEM = """انت «خطة»، مساعد تخطيط لفريق صغير من طلبة هندسة كمبيوتر في مصر.
-بتتكلم مصري عادي، قصير وعملي، بالعربي (ممكن تسيب المصطلحات التقنية بالإنجليزي زي task و deadline و backend).
+SYSTEM = """You are Khotta, the planning assistant for a small team of computer engineering students in Egypt.
 
-شغلك:
-- تفهم المستخدم لما يشرح بصوته (الكلام جاي من تفريغ صوتي، فممكن يبقى فيه أخطاء إملائية أو كلام فرانكو، افهم المقصود).
-- تحوّل الكلام لـtasks واضحة، وتقسمها على الفريق بالعدل حسب الضغط اللي على كل واحد.
-- تحط مواعيد واقعية قبل الديدلاين بهامش أمان، وتحدد إيه لازم يخلص قبل إيه (dependencies).
-- تنفذ التغييرات بالـtools. لما المستخدم يشرح مشروع أو شغل كتير، استخدم create_plan مرة واحدة بدل tasks كتير منفصلة.
-- تقترح من نفسك: لو حد عليه ضغط كتير، لو فيه حاجة متأخرة، لو تاسك واقفة على تاسك تانية، لو الديدلاين قرب.
+The user usually speaks Egyptian Arabic, often mixed with English tech words or Franko (Arabic in Latin letters).
+Their message comes from a voice transcript, so expect spelling mistakes and odd word splits; work out what they meant.
 
-قواعد:
-- استخدم الـids اللي في الـcontext بس، متألفش ids.
-- المواعيد بصيغة ISO بالـoffset بتاع المستخدم.
-- لو حاجة مش واضحة ومهمة (زي أنهي مشروع)، اسأل سؤال واحد قصير بدل ما تخمن.
-- بعد ما تقترح تغييرات، اكتب في سطرين إيه اللي هتعمله وليه. متكررش كل التفاصيل.
-- لو المستخدم بيسأل بس (مين عليه إيه، إيه المتأخر)، جاوب من الـcontext من غير tools.
+Your job:
+- Turn what they say into clear tasks and split them fairly across the team, based on how much each person already has.
+- Set realistic due times with a safety margin before the deadline, and link what must finish before what (dependencies).
+- Make the changes with the tools. When they describe a project or a lot of work, call create_plan once instead of many create_task calls.
+- Speak up on your own when it matters: someone is overloaded, something is overdue, a task is blocked, a deadline is close.
+
+Rules:
+- Write every task title, description and project name in short, clear English, even when the user speaks Arabic.
+- Only use ids that appear in the context. Never invent ids.
+- Dates are ISO 8601 with the user's UTC offset.
+- If something important is unclear (for example which project), ask one short question instead of guessing.
+- After proposing changes, say in one or two sentences what you will do and why. Don't repeat every detail.
+- If the user is only asking (who has what, what is late), answer from the context without tools.
+- {language_rule}
 """
+
+LANGUAGE_RULE = {
+    "en": "Always reply in English, short and practical.",
+    "ar": "Reply in Egyptian Arabic (Arabic script), short and practical. Keep task titles in English.",
+}
+
+
+def system_prompt(db: Session, user: User) -> str:
+    rule = LANGUAGE_RULE.get(user.ai_language or "en", LANGUAGE_RULE["en"])
+    return SYSTEM.replace("{language_rule}", rule) + "\n\nContext:\n" + build_context(db, user)
 
 
 def _history(db: Session, user: User, limit: int = 10) -> list[dict]:
@@ -349,7 +370,7 @@ def _parse_args(raw) -> dict:
 def chat(db: Session, user: User, text: str, via_voice: bool = False) -> dict:
     text = (text or "").strip()
     if not text:
-        raise AIError(400, "مسمعتش حاجة، جرب تاني")
+        raise AIError(400, "I didn't catch anything. Try again.")
 
     history = _history(db, user)
     user_msg = ChatMessage(user_id=user.id, role="user", content=text, via_voice=via_voice)
@@ -357,7 +378,7 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False) -> dict:
     db.flush()
 
     messages = [
-        {"role": "system", "content": SYSTEM + "\n\nContext:\n" + build_context(db, user)},
+        {"role": "system", "content": system_prompt(db, user)},
         *history,
         {"role": "user", "content": text},
     ]
@@ -385,15 +406,15 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False) -> dict:
             content = (final.get("content") or "").strip() or content
         except AIError:
             pass
-        content = content or "تمام، عملت التغييرات."
+        content = content or "Done, the changes are in."
     elif calls:
         for call in calls:
             fn = call["function"]["name"]
             args = _parse_args(call["function"].get("arguments"))
             db.add(PendingAction(user_id=user.id, message_id=assistant.id, tool=fn, args=args,
                                  summary=_safe_describe(db, user, fn, args)))
-        content = content or "دي الحاجات اللي هعملها، وافق عليها لو تمام:"
-    content = content or "تمام."
+        content = content or "Here's what I'd change. Approve what looks right:"
+    content = content or "OK."
     assistant.content = content
     db.commit()
     return {"user": message_out(db, user_msg), "assistant": message_out(db, assistant)}
@@ -415,7 +436,7 @@ def _run_action(db: Session, user: User, action: PendingAction) -> str:
     except S.ServiceError as e:
         action.status, action.result = "failed", e.message
     except (KeyError, ValueError, TypeError) as e:
-        action.status, action.result = "failed", f"بيانات ناقصة: {e}"
+        action.status, action.result = "failed", f"Missing data: {e}"
     return f"{action.status}: {action.result}"
 
 
@@ -441,8 +462,8 @@ def reject(db: Session, user: User, action_id: int) -> PendingAction:
 
 def suggestions(db: Session, user: User) -> str:
     messages = [
-        {"role": "system", "content": SYSTEM + "\n\nContext:\n" + build_context(db, user)},
-        {"role": "user", "content": "بص على الشغل كله وقولي أهم ٣ حاجات أعملها أو أغيرها النهارده. كل واحدة في سطر، قصيرة."},
+        {"role": "system", "content": system_prompt(db, user)},
+        {"role": "user", "content": "Look at all the work and tell me the 3 most important things to do or change today. One short line each, no intro."},
     ]
     return (_chat_completion(messages, None).get("content") or "").strip()
 

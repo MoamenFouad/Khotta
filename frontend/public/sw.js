@@ -44,15 +44,14 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('push', (event) => {
   let data = {}
-  try { data = event.data ? event.data.json() : {} } catch { data = { title: 'خطة', body: event.data && event.data.text() } }
-  const title = data.title || 'خطة'
+  try { data = event.data ? event.data.json() : {} } catch { data = { title: 'Khotta', body: event.data && event.data.text() } }
+  const title = data.title || 'Khotta'
   const options = {
     body: data.body || '',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
     tag: data.tag || undefined,
-    lang: 'ar',
-    dir: 'rtl',
+    lang: 'en',
     data: { url: data.url || '/' },
   }
   const badge = self.navigator && self.navigator.setAppBadge ? self.navigator.setAppBadge().catch(() => {}) : Promise.resolve()

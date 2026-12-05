@@ -49,31 +49,31 @@ export default function ProjectBoard() {
   return (
     <main className="page board-page" style={{ ['--pc' as string]: project.color }}>
       <header className="board-head">
-        <button className="icon-btn back" onClick={() => nav('/projects')} aria-label="رجوع">→</button>
+        <button className="icon-btn back" onClick={() => nav('/projects')} aria-label="Back">←</button>
         <div className="board-title">
           <h1 dir="auto">{project.name}</h1>
-          <p>{deadlineText(project.deadline)}، {pct}% خلص</p>
+          <p>{deadlineText(project.deadline)}, {pct}% done</p>
         </div>
-        <button className="icon-btn" onClick={() => setSettingsOpen(true)} aria-label="إعدادات المشروع">⋯</button>
+        <button className="icon-btn" onClick={() => setSettingsOpen(true)} aria-label="Project settings">⋯</button>
       </header>
       <span className="progress thin"><i style={{ width: `${pct}%` }} /></span>
 
       <div className="board-tools">
-        <div className="seg" role="radiogroup" aria-label="فلتر">
-          <button role="radio" aria-checked={!mineOnly} className={!mineOnly ? 'on' : ''} onClick={() => setMineOnly(false)}>الكل</button>
-          <button role="radio" aria-checked={mineOnly} className={mineOnly ? 'on' : ''} onClick={() => setMineOnly(true)}>بتاعتي</button>
+        <div className="seg" role="radiogroup" aria-label="Filter">
+          <button role="radio" aria-checked={!mineOnly} className={!mineOnly ? 'on' : ''} onClick={() => setMineOnly(false)}>All</button>
+          <button role="radio" aria-checked={mineOnly} className={mineOnly ? 'on' : ''} onClick={() => setMineOnly(true)}>Mine</button>
         </div>
         <span className="avatars">{members.map((m) => <Avatar key={m.id} id={m.id} name={m.name} size={26} />)}</span>
       </div>
 
-      <div className="board" aria-label="مراحل الشغل">
+      <div className="board" aria-label="Pipeline">
         {STATUSES.map((s) => (
           <section key={s} className={`column s-${s}`} aria-label={STATUS_LABEL[s]}>
             <header className="column-head">
               <h2>{STATUS_LABEL[s]}</h2>
               <span className="count">{columns[s].length}</span>
               {s !== 'done' && (
-                <button className="icon-btn add" aria-label={`ضيف في ${STATUS_LABEL[s]}`}
+                <button className="icon-btn add" aria-label={`Add to ${STATUS_LABEL[s]}`}
                   onClick={() => { setSheetTask(null); setNewStatus(s); setSheetOpen(true) }}>+</button>
               )}
             </header>
@@ -81,7 +81,7 @@ export default function ProjectBoard() {
               {columns[s].map((t) => (
                 <TaskCard key={t.id} task={t} onOpen={() => { setSheetTask(t); setSheetOpen(true) }} />
               ))}
-              {columns[s].length === 0 && <p className="column-empty">فاضية</p>}
+              {columns[s].length === 0 && <p className="column-empty">Empty</p>}
             </div>
           </section>
         ))}
@@ -115,46 +115,46 @@ function ProjectSettings({ open, onClose, data, isAdmin, teamPeople, onChanged, 
   const outside = teamPeople.filter((x) => !memberIds.includes(x.id))
 
   return (
-    <Sheet open={open} onClose={onClose} title="المشروع">
+    <Sheet open={open} onClose={onClose} title="Project">
       {isAdmin ? (
         <>
-          <label className="field"><span>الاسم</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label className="field"><span>الديدلاين</span>
+          <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label className="field"><span>Deadline</span>
             <input type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
           </label>
           <button className="btn primary" onClick={() => run(() => api(`/api/projects/${p.id}`, {
-            method: 'PATCH', body: { name, deadline: fromLocalInput(deadline) } }), 'اتحفظ')}>احفظ</button>
+            method: 'PATCH', body: { name, deadline: fromLocalInput(deadline) } }), 'Saved')}>Save</button>
         </>
       ) : (
-        <p className="hint">الأدمن بس اللي يقدر يعدل المشروع ويضيف ناس.</p>
+        <p className="hint">Only admins can edit the project and manage people.</p>
       )}
 
-      <h3 className="sheet-sub">الناس</h3>
+      <h3 className="sheet-sub">People</h3>
       <ul className="member-list">
         {data.members.map((m) => (
           <li key={m.id}>
             <Avatar id={m.id} name={m.name} size={30} />
-            <span className="grow">{m.name}{m.id === me?.id ? ' (انت)' : ''}</span>
+            <span className="grow">{m.name}{m.id === me?.id ? ' (you)' : ''}</span>
             {isAdmin ? (
               <>
-                <select value={m.role} aria-label={`دور ${m.name}`}
-                  onChange={(e) => run(() => api(`/api/projects/${p.id}/members`, { method: 'PUT', body: { user_id: m.id, role: e.target.value } }), 'اتغير')}>
-                  <option value="admin">أدمن</option>
-                  <option value="member">عضو</option>
+                <select value={m.role} aria-label={`Role for ${m.name}`}
+                  onChange={(e) => run(() => api(`/api/projects/${p.id}/members`, { method: 'PUT', body: { user_id: m.id, role: e.target.value } }), 'Updated')}>
+                  <option value="admin">Admin</option>
+                  <option value="member">Member</option>
                 </select>
                 {m.id !== me?.id && (
-                  <button className="icon-btn" aria-label={`شيل ${m.name}`}
-                    onClick={() => confirm(`تشيل ${m.name} من المشروع؟`) && run(() => api(`/api/projects/${p.id}/members/${m.id}`, { method: 'DELETE' }), 'اتشال')}>✕</button>
+                  <button className="icon-btn" aria-label={`Remove ${m.name}`}
+                    onClick={() => confirm(`Remove ${m.name} from this project?`) && run(() => api(`/api/projects/${p.id}/members/${m.id}`, { method: 'DELETE' }), 'Removed')}>✕</button>
                 )}
               </>
-            ) : <span className="role-tag">{m.role === 'admin' ? 'أدمن' : 'عضو'}</span>}
+            ) : <span className="role-tag">{m.role === 'admin' ? 'Admin' : 'Member'}</span>}
           </li>
         ))}
       </ul>
       {isAdmin && outside.length > 0 && (
         <div className="chips">
           {outside.map((x) => (
-            <button key={x.id} className="chip" onClick={() => run(() => api(`/api/projects/${p.id}/members`, { method: 'PUT', body: { user_id: x.id, role: 'member' } }), `${x.name} اتضاف`)}>
+            <button key={x.id} className="chip" onClick={() => run(() => api(`/api/projects/${p.id}/members`, { method: 'PUT', body: { user_id: x.id, role: 'member' } }), `${x.name} added`)}>
               + {x.name}
             </button>
           ))}
@@ -164,13 +164,13 @@ function ProjectSettings({ open, onClose, data, isAdmin, teamPeople, onChanged, 
       {isAdmin && (
         <div className="sheet-actions split">
           <button className="btn ghost" onClick={() => run(() => api(`/api/projects/${p.id}`, {
-            method: 'PATCH', body: { status: p.status === 'active' ? 'archived' : 'active' } }), p.status === 'active' ? 'المشروع اتقفل' : 'المشروع رجع')}>
-            {p.status === 'active' ? 'اقفل المشروع' : 'رجّع المشروع'}
+            method: 'PATCH', body: { status: p.status === 'active' ? 'archived' : 'active' } }), p.status === 'active' ? 'Project archived' : 'Project restored')}>
+            {p.status === 'active' ? 'Archive project' : 'Restore project'}
           </button>
           <button className="btn danger ghost" onClick={async () => {
-            if (!confirm(`تمسح «${p.name}» وكل التاسكات اللي فيه؟ مفيش رجوع.`)) return
-            try { await api(`/api/projects/${p.id}`, { method: 'DELETE' }); toast('المشروع اتمسح'); onDeleted() } catch (e) { toast((e as Error).message) }
-          }}>امسح المشروع</button>
+            if (!confirm(`Delete “${p.name}” and all its tasks? This can’t be undone.`)) return
+            try { await api(`/api/projects/${p.id}`, { method: 'DELETE' }); toast('Project deleted'); onDeleted() } catch (e) { toast((e as Error).message) }
+          }}>Delete project</button>
         </div>
       )}
     </Sheet>

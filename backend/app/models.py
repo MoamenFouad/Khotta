@@ -33,6 +33,7 @@ class User(Base):
     timezone: Mapped[str] = mapped_column(String(64), default="Africa/Cairo")
     brief_hour: Mapped[int] = mapped_column(Integer, default=8)  # local hour for the morning brief
     ai_auto_approve: Mapped[bool] = mapped_column(Boolean, default=False)
+    ai_language: Mapped[str] = mapped_column(String(8), default="en")  # assistant replies: en | ar
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 

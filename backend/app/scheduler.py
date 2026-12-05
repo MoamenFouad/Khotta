@@ -34,8 +34,11 @@ def _local(dt_utc: datetime, tz: str) -> datetime:
 def _fmt_time(dt_utc: datetime, tz: str) -> str:
     d = _local(dt_utc, tz)
     h = d.hour % 12 or 12
-    ampm = "ص" if d.hour < 12 else "م"
-    return f"{h}:{d.minute:02d} {ampm}"
+    return f"{h}:{d.minute:02d} {'AM' if d.hour < 12 else 'PM'}"
+
+
+def _fmt_when(dt_utc: datetime, tz: str) -> str:
+    return f"{_local(dt_utc, tz).strftime('%a')} {_fmt_time(dt_utc, tz)}"
 
 
 def task_reminders(db: Session, now: datetime) -> int:
@@ -54,15 +57,15 @@ def task_reminders(db: Session, now: datetime) -> int:
         left = t.due_at - now
         if left <= timedelta(0):
             if _once(db, f"overdue:{t.id}:{stamp}"):
-                notify(db, user.id, "task_overdue", "تاسك عدّت معادها", f"«{t.title}» كان معادها {_fmt_time(t.due_at, user.timezone)}", url)
+                notify(db, user.id, "task_overdue", "Overdue", f"“{t.title}” was due {_fmt_when(t.due_at, user.timezone)}", url)
                 sent += 1
         elif left <= timedelta(hours=2):
             _once(db, f"due24:{t.id}:{stamp}")  # no need for the 24h one any more
             if _once(db, f"due2:{t.id}:{stamp}"):
-                notify(db, user.id, "task_due_soon", "فاضل أقل من ساعتين", f"«{t.title}» معادها {_fmt_time(t.due_at, user.timezone)}", url)
+                notify(db, user.id, "task_due_soon", "Due in under 2 hours", f"“{t.title}” is due at {_fmt_time(t.due_at, user.timezone)}", url)
                 sent += 1
         elif _once(db, f"due24:{t.id}:{stamp}"):
-            notify(db, user.id, "task_due_soon", "معادها بكرة أو النهارده", f"«{t.title}» معادها {_fmt_time(t.due_at, user.timezone)}", url)
+            notify(db, user.id, "task_due_soon", "Due within 24 hours", f"“{t.title}” is due {_fmt_when(t.due_at, user.timezone)}", url)
             sent += 1
     return sent
 
@@ -77,9 +80,9 @@ def project_deadlines(db: Session, now: datetime) -> int:
         open_count = len(db.scalars(select(Task.id).where(Task.project_id == p.id, Task.status != "done")).all())
         for uid in db.scalars(select(ProjectMember.user_id).where(ProjectMember.project_id == p.id)):
             if _once(db, f"proj{bucket}:{p.id}:{uid}:{p.deadline.isoformat()}"):
-                when = "بكرة" if bucket == "1d" else f"بعد {max(days, 1)} أيام"
-                notify(db, uid, "project_deadline", f"ديدلاين «{p.name}» {when}",
-                       f"فاضل {open_count} تاسك مخلصوش", f"/projects/{p.id}")
+                when = "tomorrow" if bucket == "1d" else f"in {max(days, 1)} days"
+                notify(db, uid, "project_deadline", f"{p.name} is due {when}",
+                       f"{open_count} task{'s' if open_count != 1 else ''} still open", f"/projects/{p.id}")
                 sent += 1
     return sent
 
@@ -105,14 +108,14 @@ def morning_briefs(db: Session, now: datetime) -> int:
             continue
         parts = []
         if today:
-            parts.append(f"{len(today)} النهارده")
+            parts.append(f"{len(today)} due today")
         if overdue:
-            parts.append(f"{len(overdue)} متأخرة")
+            parts.append(f"{len(overdue)} overdue")
         if doing:
-            parts.append(f"{len(doing)} شغال فيها")
+            parts.append(f"{len(doing)} in progress")
         first = (overdue + today + doing)[0]
-        notify(db, u.id, "brief", f"صباح الخير يا {u.name.split()[0]} ☀️",
-               f"{'، '.join(parts)}. ابدأ بـ«{first.title}»", "/")
+        notify(db, u.id, "brief", f"Good morning, {u.name.split()[0]} ☀️",
+               f"{', '.join(parts)}. Start with “{first.title}”.", "/")
         sent += 1
     return sent
 

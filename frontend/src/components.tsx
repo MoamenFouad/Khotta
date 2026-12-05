@@ -7,7 +7,7 @@ const AVATAR_TONES = ['#2D5BFF', '#1E9E6A', '#8B5CF6', '#E08A00', '#0E9AA7', '#E
 
 export function Avatar({ id, name, size = 28 }: { id?: number | null; name?: string; size?: number }) {
   if (!id || !name) {
-    return <span className="avatar empty" style={{ width: size, height: size }} aria-label="مش متعين">؟</span>
+    return <span className="avatar empty" style={{ width: size, height: size }} aria-label="Unassigned">?</span>
   }
   return (
     <span className="avatar" title={name} aria-label={name}
@@ -30,11 +30,11 @@ export function TaskCard({ task, onOpen, showProject }: { task: Task; onOpen: ()
         )}
         <span className="task-title" dir="auto">{task.title}</span>
         <span className="task-meta">
-          {task.due_at && <span className={`due due-${due}`}>{due === 'overdue' ? 'عدّى معادها: ' : ''}{dueLabel(task.due_at)}</span>}
+          {task.due_at && <span className={`due due-${due}`}>{due === 'overdue' ? 'Overdue: ' : ''}{dueLabel(task.due_at)}</span>}
           {(task.priority === 'high' || task.priority === 'urgent') && (
             <span className={`prio prio-${task.priority}`}>{PRIORITY_LABEL[task.priority]}</span>
           )}
-          {task.blocked && <span className="blocked">مستنية تاسك تانية</span>}
+          {task.blocked && <span className="blocked">Waiting on another task</span>}
         </span>
       </span>
       <Avatar id={task.assignee_id} name={person?.name} />
@@ -55,7 +55,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
       <section className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <header className="sheet-head">
           <h2>{title}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="اقفل">✕</button>
+          <button className="icon-btn" onClick={onClose} aria-label="Close">✕</button>
         </header>
         <div className="sheet-body">{children}</div>
       </section>
@@ -73,5 +73,5 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 }
 
 export function Spinner() {
-  return <div className="spinner" role="status" aria-label="بيحمّل" />
+  return <div className="spinner" role="status" aria-label="Loading" />
 }

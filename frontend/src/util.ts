@@ -3,21 +3,22 @@ import type { Priority, Status } from './api'
 export const STATUSES: Status[] = ['backlog', 'todo', 'in_progress', 'review', 'done']
 
 export const STATUS_LABEL: Record<Status, string> = {
-  backlog: 'مؤجلة',
-  todo: 'هنعملها',
-  in_progress: 'شغالين فيها',
-  review: 'مراجعة',
-  done: 'خلصت',
+  backlog: 'Backlog',
+  todo: 'To do',
+  in_progress: 'In progress',
+  review: 'Review',
+  done: 'Done',
 }
 
 export const PRIORITY_LABEL: Record<Priority, string> = {
-  low: 'عادية',
-  medium: 'متوسطة',
-  high: 'مهمة',
-  urgent: 'مستعجلة',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  urgent: 'Urgent',
 }
 
-const DAYS = ['الحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت']
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 function startOfDay(d: Date) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate())
@@ -26,20 +27,20 @@ function startOfDay(d: Date) {
 export function timeLabel(d: Date) {
   const h = d.getHours() % 12 || 12
   const m = d.getMinutes()
-  return `${h}${m ? ':' + String(m).padStart(2, '0') : ''} ${d.getHours() < 12 ? 'ص' : 'م'}`
+  return `${h}${m ? ':' + String(m).padStart(2, '0') : ''} ${d.getHours() < 12 ? 'AM' : 'PM'}`
 }
 
-/** Short human due label: "النهارده 6 م", "بكرة", "الخميس", "12/12" */
+/** Short due label: "Today 6 PM", "Tomorrow", "Thu 2 PM", "Dec 12" */
 export function dueLabel(iso: string | null): string {
   if (!iso) return ''
   const d = new Date(iso)
   const days = Math.round((startOfDay(d).getTime() - startOfDay(new Date()).getTime()) / 86400000)
   const t = d.getHours() === 23 && d.getMinutes() === 59 ? '' : ' ' + timeLabel(d)
-  if (days === 0) return 'النهارده' + t
-  if (days === 1) return 'بكرة' + t
-  if (days === -1) return 'امبارح' + t
+  if (days === 0) return 'Today' + t
+  if (days === 1) return 'Tomorrow' + t
+  if (days === -1) return 'Yesterday' + t
   if (days > 1 && days < 7) return DAYS[d.getDay()] + t
-  return `${d.getDate()}/${d.getMonth() + 1}` + t
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}` + t
 }
 
 export type DueState = 'none' | 'overdue' | 'today' | 'soon' | 'later'
@@ -73,16 +74,18 @@ export function fromLocalInput(v: string): string | null {
 }
 
 export function initials(name: string) {
-  return name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('')
+  return name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
 }
 
 export function ago(iso: string) {
   const s = (Date.now() - new Date(iso).getTime()) / 1000
-  if (s < 60) return 'دلوقتي'
-  if (s < 3600) return `من ${Math.floor(s / 60)} دقيقة`
-  if (s < 86400) return `من ${Math.floor(s / 3600)} ساعة`
+  if (s < 60) return 'Just now'
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`
   return dueLabel(iso)
 }
+
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 export const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)

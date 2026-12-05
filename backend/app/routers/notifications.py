@@ -76,7 +76,7 @@ def unsubscribe(body: EndpointIn, user: User = Depends(current_user), db: Sessio
 def test_push(user: User = Depends(current_user), db: Session = Depends(get_db)):
     if not push_enabled():
         raise HTTPException(400, "Push is not set up on the server (VAPID keys missing)")
-    n = send_push(db, user.id, "خطة شغالة 👌", "الإشعارات واصلة تمام", "/settings", tag="test")
+    n = send_push(db, user.id, "Khotta is working 👌", "Notifications reach this device.", "/settings", tag="test")
     db.commit()
     if n == 0:
         raise HTTPException(400, "No device is subscribed yet. Turn on notifications from this phone first.")

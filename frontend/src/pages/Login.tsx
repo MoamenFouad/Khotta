@@ -33,39 +33,39 @@ export default function Login() {
       <div className="login-mark" aria-hidden>
         <span /><span /><span /><i />
       </div>
-      <h1 className="login-title">خطة</h1>
-      <p className="login-sub">قول اللي عايز تعمله، وهي تقسمه عليكم وتفكركم بيه.</p>
+      <h1 className="login-title">Khotta</h1>
+      <p className="login-sub">Say what needs doing. Khotta splits it across your team and reminds everyone.</p>
 
       {isIOS() && !isStandalone() && (
         <p className="install-hint">
-          عشان الإشعارات تشتغل على الآيفون: من Safari دوس على زرار المشاركة وبعدين «Add to Home Screen»، وافتحها من الأيقونة.
+          On iPhone, notifications only work from the Home Screen app: tap Share in Safari, then “Add to Home Screen”, and open Khotta from the icon.
         </p>
       )}
 
       <form className="login-form" onSubmit={submit}>
         {mode === 'register' && (
-          <label className="field"><span>اسمك</span>
+          <label className="field"><span>Your name</span>
             <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
           </label>
         )}
-        <label className="field"><span>الإيميل</span>
+        <label className="field"><span>Email</span>
           <input type="email" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
         </label>
-        <label className="field"><span>الباسورد</span>
+        <label className="field"><span>Password</span>
           <input type="password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)}
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={6} required />
         </label>
         {mode === 'register' && (
-          <label className="field"><span>كود الفريق</span>
+          <label className="field"><span>Team code</span>
             <input dir="ltr" value={code} onChange={(e) => setCode(e.target.value)} required />
           </label>
         )}
         {err && <p className="form-error" role="alert">{err}</p>}
-        <button className="btn primary wide" disabled={busy}>{mode === 'login' ? 'ادخل' : 'اعمل حساب'}</button>
+        <button className="btn primary wide" disabled={busy}>{mode === 'login' ? 'Sign in' : 'Create account'}</button>
       </form>
 
       <button className="link-btn" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setErr('') }}>
-        {mode === 'login' ? 'أول مرة؟ اعمل حساب بكود الفريق' : 'عندك حساب؟ ادخل'}
+        {mode === 'login' ? 'New here? Create an account with your team code' : 'Have an account? Sign in'}
       </button>
     </main>
   )

@@ -80,12 +80,12 @@ def test_project_flow_and_permissions(c, team):
     # Yassin moves his task through the pipeline -> admin gets review notification
     c.patch(f"/api/tasks/{a['id']}", headers=H(ya["token"]), json={"status": "review"})
     titles = [n["title"] for n in c.get("/api/notifications", headers=H(mo["token"])).json()["items"]]
-    assert "تاسك مستنية مراجعة" in titles
+    assert "Task waiting for review" in titles
 
     # Done -> Nour is unblocked
     c.patch(f"/api/tasks/{a['id']}", headers=H(ya["token"]), json={"status": "done"})
     titles = [n["title"] for n in c.get("/api/notifications", headers=H(no["token"])).json()["items"]]
-    assert "تقدر تبدأ دلوقتي" in titles
+    assert "You can start now" in titles
     detail = c.get(f"/api/projects/{pid}", headers=H(no["token"])).json()
     assert {t["title"]: t["blocked"] for t in detail["tasks"]}["API endpoints"] is False
 

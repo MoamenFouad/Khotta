@@ -8,9 +8,9 @@ import { dueState, isIOS, isStandalone } from '../util'
 
 function greeting() {
   const h = new Date().getHours()
-  if (h < 12) return 'صباح الخير'
-  if (h < 18) return 'أهلاً'
-  return 'مساء الخير'
+  if (h < 12) return 'Good morning'
+  if (h < 18) return 'Good afternoon'
+  return 'Good evening'
 }
 
 export default function Today() {
@@ -49,10 +49,10 @@ export default function Today() {
     const today = tasks.filter((t) => dueState(t.due_at) === 'today')
     const soon = tasks.filter((t) => dueState(t.due_at) === 'soon' || dueState(t.due_at) === 'later')
     const none = tasks.filter((t) => !t.due_at)
-    if (late.length) groups.push({ key: 'late', title: 'عدّى معادها', items: late })
-    if (today.length) groups.push({ key: 'today', title: 'النهارده', items: today })
-    if (soon.length) groups.push({ key: 'soon', title: 'الجاي', items: soon })
-    if (none.length) groups.push({ key: 'none', title: 'من غير معاد', items: none })
+    if (late.length) groups.push({ key: 'late', title: 'Overdue', items: late })
+    if (today.length) groups.push({ key: 'today', title: 'Today', items: today })
+    if (soon.length) groups.push({ key: 'soon', title: 'Coming up', items: soon })
+    if (none.length) groups.push({ key: 'none', title: 'No due date', items: none })
   }
 
   const open = (t: Task) => nav(`/projects/${t.project_id}?task=${t.id}`)
@@ -60,40 +60,40 @@ export default function Today() {
 
   return (
     <main className="page">
-      <header className="page-head">
-        <p className="eyebrow-date">{new Date().toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-        <h1>{greeting()} يا {firstName}</h1>
+      <header className="page-head with-bell">
+        <p className="eyebrow-date">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        <h1>{greeting()}, {firstName}</h1>
       </header>
 
       {isIOS() && !isStandalone() && (
         <div className="banner">
-          <p>افتح «خطة» من الشاشة الرئيسية عشان الإشعارات والمايك يشتغلوا: زرار المشاركة ثم Add to Home Screen.</p>
+          <p>Open Khotta from your Home Screen so notifications and the mic work: tap Share, then “Add to Home Screen”.</p>
         </div>
       )}
       {perm === 'default' && (isStandalone() || !isIOS()) && (
         <div className="banner">
-          <p>شغّل الإشعارات عشان تعرف لما حد يعينلك تاسك أو معاد يقرب.</p>
-          <button className="btn primary small" onClick={turnOnPush}>شغّل الإشعارات</button>
+          <p>Turn on notifications to hear when you get a task or a deadline gets close.</p>
+          <button className="btn primary small" onClick={turnOnPush}>Turn on notifications</button>
         </div>
       )}
 
       <section className="tips">
         {tips ? (
           <div className="tips-box">
-            <p className="tips-text">{tips}</p>
-            <button className="link-btn" onClick={() => setTips(null)}>تمام</button>
+            <p className="tips-text" dir="auto">{tips}</p>
+            <button className="link-btn" onClick={() => setTips(null)}>Got it</button>
           </div>
         ) : (
           <button className="btn ghost wide" onClick={getTips} disabled={tipsBusy}>
-            {tipsBusy ? 'بيفكر…' : 'أعمل إيه النهارده؟'}
+            {tipsBusy ? 'Thinking…' : 'What should I focus on today?'}
           </button>
         )}
       </section>
 
       {!tasks && <Spinner />}
       {tasks && tasks.length === 0 && (
-        <Empty title="مفيش حاجة عليك دلوقتي">
-          <p>دوس على المايك وقول اللي عندك، أو افتح مشروع وضيف تاسك.</p>
+        <Empty title="Nothing on your plate">
+          <p>Tap the mic and talk through what’s coming up, or open a project and add a task.</p>
         </Empty>
       )}
       {groups.map((g) => (

@@ -25,20 +25,20 @@ export async function registerSW() {
 
 /** Must be called from a tap (iOS requires a user gesture). */
 export async function enablePush(): Promise<string> {
-  if (!pushSupported()) throw new Error('الإشعارات محتاجة تفتح الأبلكيشن من الأيقونة على الشاشة الرئيسية')
+  if (!pushSupported()) throw new Error('Open Khotta from its Home Screen icon to turn on notifications')
   const { enabled, key } = await api<{ enabled: boolean; key: string }>('/api/push/public-key')
-  if (!enabled) throw new Error('الإشعارات لسه مش متظبطة على السيرفر')
+  if (!enabled) throw new Error('Notifications aren’t set up on the server yet')
   const perm = await Notification.requestPermission()
-  if (perm !== 'granted') throw new Error('محتاج توافق على الإشعارات من إعدادات الآيفون')
+  if (perm !== 'granted') throw new Error('Allow notifications for Khotta in your iPhone Settings')
   const reg = (await navigator.serviceWorker.getRegistration()) || (await registerSW())
-  if (!reg) throw new Error('مقدرتش أشغل الإشعارات على الجهاز ده')
+  if (!reg) throw new Error('Couldn’t turn on notifications on this device')
   await navigator.serviceWorker.ready
   let sub = await reg.pushManager.getSubscription()
   if (!sub) {
     sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key) })
   }
   await api('/api/push/subscribe', { body: sub.toJSON() })
-  return 'الإشعارات اشتغلت'
+  return 'Notifications are on'
 }
 
 export async function isSubscribed() {

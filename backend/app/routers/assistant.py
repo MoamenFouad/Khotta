@@ -51,9 +51,9 @@ def voice(audio: UploadFile = File(...), user: User = Depends(current_user), db:
     # Sync on purpose: FastAPI runs it in a thread, so slow AI calls never block other requests.
     data = audio.file.read()
     if len(data) < 800:
-        raise HTTPException(400, "التسجيل قصير أوي، اضغط وكمل كلامك")
+        raise HTTPException(400, "That recording is too short. Tap the mic and keep talking.")
     if len(data) > MAX_AUDIO:
-        raise HTTPException(400, "التسجيل طويل أوي، قسمه على كذا مرة")
+        raise HTTPException(400, "That recording is too long. Split it into a few shorter ones.")
 
     def run():
         text = ai.transcribe(data, audio.filename or "voice.m4a", audio.content_type or "audio/mp4",

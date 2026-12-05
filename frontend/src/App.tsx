@@ -27,16 +27,16 @@ function Dock() {
   const loc = useLocation()
   const onAssistant = loc.pathname === '/assistant'
   return (
-    <nav className="dock" aria-label="التنقل">
-      <NavLink to="/" end><Svg>{Icon.today}</Svg><span>النهارده</span></NavLink>
-      <NavLink to="/projects"><Svg>{Icon.projects}</Svg><span>المشاريع</span></NavLink>
+    <nav className="dock" aria-label="Main">
+      <NavLink to="/" end><Svg>{Icon.today}</Svg><span>Today</span></NavLink>
+      <NavLink to="/projects"><Svg>{Icon.projects}</Svg><span>Projects</span></NavLink>
       {onAssistant ? <span aria-hidden /> : (
-        <Link to="/assistant" className="dock-mic" aria-label="المساعد">
+        <Link to="/assistant" className="dock-mic" aria-label="Assistant">
           <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" /></svg>
         </Link>
       )}
-      <NavLink to="/team"><Svg>{Icon.team}</Svg><span>الفريق</span></NavLink>
-      <NavLink to="/settings"><Svg>{Icon.settings}</Svg><span>الإعدادات</span></NavLink>
+      <NavLink to="/team"><Svg>{Icon.team}</Svg><span>Team</span></NavLink>
+      <NavLink to="/settings"><Svg>{Icon.settings}</Svg><span>Settings</span></NavLink>
     </nav>
   )
 }
@@ -46,7 +46,7 @@ function Bell() {
   const loc = useLocation()
   if (loc.pathname !== '/') return null
   return (
-    <Link to="/inbox" className="bell" aria-label={unread ? `الإشعارات، ${unread} جديدة` : 'الإشعارات'}>
+    <Link to="/inbox" className="bell" aria-label={unread ? `Notifications, ${unread} new` : 'Notifications'}>
       <Svg>{Icon.bell}</Svg>
       {unread > 0 && <span className="bell-count">{unread > 9 ? '9+' : unread}</span>}
     </Link>

@@ -23,12 +23,12 @@ from .models import (
 )
 from .push import notify
 
-STATUS_AR = {
-    "backlog": "مؤجلة",
-    "todo": "هنعملها",
-    "in_progress": "شغالين فيها",
-    "review": "مراجعة",
-    "done": "خلصت",
+STATUS_LABEL = {
+    "backlog": "Backlog",
+    "todo": "To do",
+    "in_progress": "In progress",
+    "review": "Review",
+    "done": "Done",
 }
 
 
@@ -197,7 +197,7 @@ def create_project(db: Session, user: User, name: str, description: str = "", de
     for uid in set(member_ids or []):
         if uid != user.id and uid in team_ids:
             db.add(ProjectMember(project_id=p.id, user_id=uid, role="member"))
-            notify(db, uid, "project_added", "اتضافت لمشروع جديد", f"{user.name} ضافك على «{p.name}»", f"/projects/{p.id}")
+            notify(db, uid, "project_added", "Added to a new project", f"{user.name} added you to {p.name}", f"/projects/{p.id}")
     log_activity(db, p.id, user, "project_created", p.name)
     db.flush()
     db.refresh(p)
@@ -239,7 +239,7 @@ def set_member(db: Session, user: User, project_id: int, member_id: int, role: s
     else:
         db.add(ProjectMember(project_id=project_id, user_id=member_id, role=role))
         if member_id != user.id:
-            notify(db, member_id, "project_added", "اتضافت لمشروع", f"{user.name} ضافك على «{p.name}»", f"/projects/{p.id}")
+            notify(db, member_id, "project_added", "Added to a project", f"{user.name} added you to {p.name}", f"/projects/{p.id}")
     log_activity(db, project_id, user, "member_set", f"{member_id}:{role}")
 
 
@@ -270,8 +270,8 @@ def _check_assignee(db: Session, project_id: int, assignee_id: int | None):
 def _notify_assigned(db: Session, actor: User, task: Task):
     if task.assignee_id and task.assignee_id != actor.id:
         project = db.get(Project, task.project_id)
-        notify(db, task.assignee_id, "task_assigned", "اتعينتلك تاسك",
-               f"{actor.name}: «{task.title}» في {project.name}", f"/projects/{task.project_id}?task={task.id}")
+        notify(db, task.assignee_id, "task_assigned", "New task for you",
+               f"{actor.name} assigned you “{task.title}” in {project.name}", f"/projects/{task.project_id}?task={task.id}")
 
 
 def create_task(db: Session, user: User, project_id: int, title: str, description: str = "",
@@ -344,12 +344,12 @@ def update_task(db: Session, user: User, task_id: int, **fields) -> Task:
                 ProjectMember.project_id == t.project_id, ProjectMember.role == "admin")).all()
             for aid in admins:
                 if aid != user.id:
-                    notify(db, aid, "task_review", "تاسك مستنية مراجعة",
-                           f"{user.name} خلص «{t.title}» ومستني رأيك", f"/projects/{t.project_id}?task={t.id}")
+                    notify(db, aid, "task_review", "Task waiting for review",
+                           f"{user.name} finished “{t.title}” and needs your review", f"/projects/{t.project_id}?task={t.id}")
         if t.status == "done":
             _notify_unblocked(db, user, t, project)
             if t.created_by and t.created_by not in (user.id, t.assignee_id):
-                notify(db, t.created_by, "task_done", "تاسك خلصت", f"{user.name} خلص «{t.title}»",
+                notify(db, t.created_by, "task_done", "Task done", f"{user.name} finished “{t.title}”",
                        f"/projects/{t.project_id}?task={t.id}")
     return t
 
@@ -361,8 +361,8 @@ def _notify_unblocked(db: Session, actor: User, done_task: Task, project: Projec
         if not w or w.status == "done" or is_blocked(db, w):
             continue
         if w.assignee_id:
-            notify(db, w.assignee_id, "task_unblocked", "تقدر تبدأ دلوقتي",
-                   f"«{done_task.title}» خلصت، فـ«{w.title}» بقت متاحة", f"/projects/{project.id}?task={w.id}")
+            notify(db, w.assignee_id, "task_unblocked", "You can start now",
+                   f"“{done_task.title}” is done, so “{w.title}” is unblocked", f"/projects/{project.id}?task={w.id}")
 
 
 def delete_task(db: Session, user: User, task_id: int) -> None:

@@ -43,7 +43,7 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
   const others = tasks.filter((t) => t.id !== task?.id)
 
   async function save() {
-    if (!title.trim()) { toast('اكتب اسم للتاسك'); return }
+    if (!title.trim()) { toast('Give the task a title'); return }
     setBusy(true)
     const body = {
       title: title.trim(), description, status, priority,
@@ -58,10 +58,10 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
         const removed = task.depends_on.filter((d) => !deps.includes(d))
         for (const d of added) await api(`/api/tasks/${task.id}/dependencies`, { body: { depends_on_id: d } })
         for (const d of removed) await api(`/api/tasks/${task.id}/dependencies/${d}`, { method: 'DELETE' })
-        toast('اتحفظت')
+        toast('Saved')
       } else {
         await api(`/api/projects/${projectId}/tasks`, { body: { ...body, depends_on: deps } })
-        toast('التاسك اتضافت')
+        toast('Task added')
       }
       onChanged()
       onClose()
@@ -73,10 +73,10 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
   }
 
   async function remove() {
-    if (!task || !confirm(`تمسح «${task.title}»؟`)) return
+    if (!task || !confirm(`Delete “${task.title}”?`)) return
     try {
       await api(`/api/tasks/${task.id}`, { method: 'DELETE' })
-      toast('اتمسحت')
+      toast('Deleted')
       onChanged()
       onClose()
     } catch (e) { toast((e as Error).message) }
@@ -85,15 +85,15 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
   const canDelete = task && (isAdmin || task.created_by === me?.id)
 
   return (
-    <Sheet open={open} onClose={onClose} title={task ? 'تعديل التاسك' : 'تاسك جديدة'}>
+    <Sheet open={open} onClose={onClose} title={task ? 'Edit task' : 'New task'}>
       <label className="field">
-        <span>اسم التاسك</span>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثلاً: نعمل الـERD" autoFocus={!task} />
+        <span>Title</span>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Draw the ERD" autoFocus={!task} />
       </label>
 
       <div className="field">
-        <span>المرحلة</span>
-        <div className="pipeline-picker" role="radiogroup" aria-label="المرحلة">
+        <span>Stage</span>
+        <div className="pipeline-picker" role="radiogroup" aria-label="Stage">
           {STATUSES.map((s) => (
             <button key={s} type="button" role="radio" aria-checked={status === s}
               className={`stage s-${s} ${status === s ? 'on' : ''}`} onClick={() => setStatus(s)}>
@@ -105,14 +105,14 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
 
       <div className="field-row">
         <label className="field">
-          <span>مين هيعملها</span>
+          <span>Assignee</span>
           <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-            <option value="">لسه محدش</option>
-            {members.map((m) => <option key={m.id} value={m.id}>{m.id === me?.id ? `${m.name} (انت)` : m.name}</option>)}
+            <option value="">Nobody yet</option>
+            {members.map((m) => <option key={m.id} value={m.id}>{m.id === me?.id ? `${m.name} (you)` : m.name}</option>)}
           </select>
         </label>
         <label className="field">
-          <span>الأولوية</span>
+          <span>Priority</span>
           <select value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
             {(Object.keys(PRIORITY_LABEL) as Priority[]).map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
           </select>
@@ -121,18 +121,18 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
 
       <div className="field-row">
         <label className="field">
-          <span>تخلص إمتى</span>
+          <span>Due</span>
           <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
         </label>
         <label className="field narrow">
-          <span>ساعات تقريباً</span>
+          <span>Est. hours</span>
           <input type="number" inputMode="decimal" min="0" step="0.5" value={hours} onChange={(e) => setHours(e.target.value)} />
         </label>
       </div>
 
       {others.length > 0 && (
         <div className="field">
-          <span>لازم يخلص قبلها</span>
+          <span>Waits for</span>
           <div className="chips">
             {others.map((t) => (
               <button key={t.id} type="button" className={`chip ${deps.includes(t.id) ? 'on' : ''}`}
@@ -146,13 +146,13 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
       )}
 
       <label className="field">
-        <span>تفاصيل</span>
-        <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="أي ملاحظات أو لينكات" />
+        <span>Notes</span>
+        <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Links, details, anything useful" />
       </label>
 
       <div className="sheet-actions">
-        <button className="btn primary" onClick={save} disabled={busy}>{task ? 'احفظ' : 'ضيف التاسك'}</button>
-        {canDelete && <button className="btn danger ghost" onClick={remove}>امسح</button>}
+        <button className="btn primary" onClick={save} disabled={busy}>{task ? 'Save' : 'Add task'}</button>
+        {canDelete && <button className="btn danger ghost" onClick={remove}>Delete</button>}
       </div>
     </Sheet>
   )

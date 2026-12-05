@@ -31,10 +31,12 @@ class SettingsIn(BaseModel):
     timezone: str | None = None
     brief_hour: int | None = Field(default=None, ge=0, le=23)
     ai_auto_approve: bool | None = None
+    ai_language: str | None = None
 
 
 def me_out(u: User) -> dict:
-    return {**user_out(u), "timezone": u.timezone, "brief_hour": u.brief_hour, "ai_auto_approve": u.ai_auto_approve}
+    return {**user_out(u), "timezone": u.timezone, "brief_hour": u.brief_hour, "ai_auto_approve": u.ai_auto_approve,
+            "ai_language": u.ai_language or "en"}
 
 
 @router.post("/register")
@@ -92,6 +94,10 @@ def update_me(body: SettingsIn, user: User = Depends(current_user), db: Session 
         user.brief_hour = body.brief_hour
     if body.ai_auto_approve is not None:
         user.ai_auto_approve = body.ai_auto_approve
+    if body.ai_language is not None:
+        if body.ai_language not in ("en", "ar"):
+            raise HTTPException(400, "Language must be en or ar")
+        user.ai_language = body.ai_language
     db.merge(user)
     db.commit()
     return me_out(user)

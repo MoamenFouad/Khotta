@@ -20,9 +20,9 @@ export default function Inbox() {
 
   return (
     <main className="page">
-      <header className="page-head"><h1>الإشعارات</h1></header>
+      <header className="page-head"><h1>Notifications</h1></header>
       {!items && <Spinner />}
-      {items?.length === 0 && <Empty title="مفيش إشعارات لسه" />}
+      {items?.length === 0 && <Empty title="No notifications yet" />}
       <ul className="inbox">
         {items?.map((n) => (
           <li key={n.id}>

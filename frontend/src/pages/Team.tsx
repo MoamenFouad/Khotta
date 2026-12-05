@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Avatar, Spinner } from '../components'
 import { useApp } from '../store'
+import { plural } from '../util'
 
 export default function Team() {
   const { team, refreshTeam, me, toast } = useApp()
@@ -12,8 +13,8 @@ export default function Team() {
 
   return (
     <main className="page">
-      <header className="page-head"><h1>الفريق</h1></header>
-      <p className="lede">مين عليه كام تاسك مفتوحة في كل المشاريع.</p>
+      <header className="page-head"><h1>Team</h1></header>
+      <p className="lede">Open tasks per person, across every active project.</p>
 
       <ul className="load-list">
         {team.people.map((p) => {
@@ -23,27 +24,27 @@ export default function Team() {
               <div className="load-top">
                 <Avatar id={p.id} name={p.name} size={36} />
                 <div className="grow">
-                  <p className="load-name">{p.name}{p.id === me?.id ? ' (انت)' : ''}</p>
+                  <p className="load-name">{p.name}{p.id === me?.id ? ' (you)' : ''}</p>
                   <p className="load-sub">
-                    {p.open} مفتوحة
-                    {p.in_progress > 0 && `، ${p.in_progress} شغال فيها`}
-                    {p.overdue > 0 && <span className="danger-text">، {p.overdue} متأخرة</span>}
-                    {p.hours > 0 && `، حوالي ${p.hours} ساعة`}
+                    {p.open} open
+                    {p.in_progress > 0 && `, ${p.in_progress} in progress`}
+                    {p.overdue > 0 && <span className="danger-text">, {p.overdue} overdue</span>}
+                    {p.hours > 0 && `, about ${p.hours}h of work`}
                   </p>
                 </div>
               </div>
               <span className="load-bar"><i style={{ width: `${(p.open / max) * 100}%` }} /></span>
-              {heavy && <p className="load-note">عليه ضغط أكتر من الباقيين</p>}
+              {heavy && <p className="load-note">Carrying more than the rest of the team</p>}
             </li>
           )
         })}
       </ul>
-      {team.unassigned > 0 && <p className="lede">فيه {team.unassigned} تاسك لسه محدش متعين عليها.</p>}
+      {team.unassigned > 0 && <p className="lede">{plural(team.unassigned, 'task')} still {team.unassigned === 1 ? 'has' : 'have'} no assignee.</p>}
 
       <section className="invite">
-        <h2>ضيف حد للفريق</h2>
-        <p>يعمل حساب بالكود ده:</p>
-        <button className="code" dir="ltr" onClick={() => { navigator.clipboard?.writeText(team.team.invite_code); toast('الكود اتنسخ') }}>
+        <h2>Invite someone</h2>
+        <p>They sign up with this team code:</p>
+        <button className="code" dir="ltr" onClick={() => { navigator.clipboard?.writeText(team.team.invite_code); toast('Code copied') }}>
           {team.team.invite_code}
         </button>
       </section>

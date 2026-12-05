@@ -8,6 +8,7 @@ export interface Me {
   timezone: string
   brief_hour: number
   ai_auto_approve: boolean
+  ai_language: 'en' | 'ar'
 }
 
 export interface Person {
@@ -125,18 +126,18 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   try {
     res = await fetch(path, { method: opts.method || (body ? 'POST' : 'GET'), headers, body })
   } catch {
-    throw new ApiError(0, 'مفيش نت، اتأكد من الاتصال وجرب تاني')
+    throw new ApiError(0, 'No connection. Check your internet and try again.')
   }
   if (res.status === 401 && t) {
     token.clear()
     onUnauthorized()
   }
   if (!res.ok) {
-    let msg = `حصلت مشكلة (${res.status})`
+    let msg = `Something went wrong (${res.status})`
     try {
       const j = await res.json()
       if (typeof j.detail === 'string') msg = j.detail
-      else if (Array.isArray(j.detail)) msg = 'البيانات ناقصة أو مش مظبوطة'
+      else if (Array.isArray(j.detail)) msg = 'Some fields are missing or invalid'
     } catch { /* not json */ }
     throw new ApiError(res.status, msg)
   }

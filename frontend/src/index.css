@@ -24,7 +24,7 @@
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
 
-  font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+  font-family: 'IBM Plex Sans', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
   font-size: 16px;
   line-height: 1.55;
   color: var(--ink);
@@ -58,6 +58,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .page-head h1 { font-size: 1.65rem; font-weight: 700; letter-spacing: -0.01em; line-height: 1.25; }
 .page-head.row, .row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.page-head.with-bell { padding-inline-end: 56px; }
 .eyebrow-date { color: var(--muted); font-size: 0.9rem; margin-bottom: 2px; }
 .lede { color: var(--muted); }
 .stack { display: flex; flex-direction: column; gap: 8px; }
@@ -278,7 +279,6 @@ h1, h2, h3, p { margin: 0; }
   display: flex; flex-direction: column; gap: 2px;
 }
 .inbox button.unread { box-shadow: inset 4px 0 0 var(--blue); }
-[dir='rtl'] .inbox button.unread { box-shadow: inset -4px 0 0 var(--blue); }
 .inbox-title { font-weight: 700; }
 .inbox-body { color: var(--ink); }
 .inbox-time { color: var(--muted); font-size: 0.8rem; }
@@ -310,8 +310,8 @@ input[type='checkbox'][role='switch']:checked::after { inset-inline-start: 23px;
 .examples button { width: 100%; text-align: start; border: 0; background: var(--surface); border-radius: 12px; padding: 10px 12px; color: var(--ink); }
 .bubble { max-width: 88%; padding: 12px 14px; border-radius: 18px; display: flex; flex-direction: column; gap: 8px; line-height: 1.7; }
 .bubble p { white-space: pre-line; }
-.bubble.user { align-self: flex-start; background: var(--blue); color: #fff; border-start-start-radius: 6px; }
-.bubble.assistant { align-self: flex-end; background: var(--surface); border-start-end-radius: 6px; }
+.bubble.user { align-self: flex-end; background: var(--blue); color: #fff; border-end-end-radius: 6px; }
+.bubble.assistant { align-self: flex-start; background: var(--surface); border-end-start-radius: 6px; }
 .voice-tag { font-size: 0.72rem; opacity: .75; }
 .actions { display: flex; flex-direction: column; gap: 8px; }
 .action { background: var(--bg); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -382,11 +382,11 @@ input[type='checkbox'][role='switch']:checked::after { inset-inline-start: 23px;
   display: flex; flex-direction: column; gap: 16px;
 }
 .login-mark { position: relative; width: 64px; height: 64px; border-radius: 18px; background: var(--blue); }
-.login-mark span { position: absolute; height: 8px; border-radius: 4px; background: #fff; inset-inline-end: 10px; }
+.login-mark span { position: absolute; height: 8px; border-radius: 4px; background: #fff; inset-inline-start: 10px; }
 .login-mark span:nth-child(1) { top: 16px; width: 44px; }
 .login-mark span:nth-child(2) { top: 28px; width: 34px; }
 .login-mark span:nth-child(3) { top: 40px; width: 24px; }
-.login-mark i { position: absolute; top: 39px; inset-inline-end: 40px; width: 10px; height: 10px; border-radius: 50%; background: var(--saffron); }
+.login-mark i { position: absolute; top: 39px; inset-inline-start: 40px; width: 10px; height: 10px; border-radius: 50%; background: var(--saffron); }
 .login-title { font-size: 2.6rem; font-weight: 700; line-height: 1.1; }
 .login-sub { color: var(--muted); font-size: 1.05rem; }
 .login-form { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }

@@ -4,10 +4,10 @@ import { useApp } from '../store'
 import { useRecorder } from '../useRecorder'
 
 const EXAMPLES = [
-  'عندنا مشروع الـGuest Housing ديدلاينه الخميس الجاي، قسمه علينا',
-  'مين عليه ضغط أكتر الأسبوع ده؟',
-  'أنا خلصت الـERD، حطها في المراجعة',
-  'أجّل تاسك الـUI ليوم السبت',
+  'Guest Housing is due next Thursday, split it between the three of us',
+  'Who has the most on their plate this week?',
+  'I finished the ERD, move it to review',
+  'Push the UI task to Saturday',
 ]
 
 function fmt(s: number) {
@@ -17,7 +17,7 @@ function fmt(s: number) {
 export default function Assistant() {
   const { toast, me, refreshTeam, refreshUnread } = useApp()
   const [msgs, setMsgs] = useState<ChatMsg[]>([])
-  const [busy, setBusy] = useState<null | 'listening' | 'thinking'>(null)
+  const [busy, setBusy] = useState(false)
   const [typing, setTyping] = useState(false)
   const [text, setText] = useState('')
   const endRef = useRef<HTMLDivElement>(null)
@@ -34,12 +34,12 @@ export default function Assistant() {
   }, [refreshTeam, refreshUnread])
 
   const sendVoice = useCallback(async (blob: Blob, ext: string) => {
-    if (blob.size < 800) { toast('التسجيل قصير أوي'); return }
-    setBusy('thinking')
+    if (blob.size < 800) { toast('That was too short. Tap the mic and keep talking.'); return }
+    setBusy(true)
     const form = new FormData()
     form.append('audio', blob, `voice.${ext}`)
     try { afterReply(await api('/api/ai/voice', { form })) } catch (e) { toast((e as Error).message) }
-    setBusy(null)
+    setBusy(false)
   }, [afterReply, toast])
 
   const rec = useRecorder(sendVoice)
@@ -49,9 +49,9 @@ export default function Assistant() {
     const v = value.trim()
     if (!v) return
     setText('')
-    setBusy('thinking')
+    setBusy(true)
     try { afterReply(await api('/api/ai/chat', { body: { text: v } })) } catch (e) { toast((e as Error).message); setText(v) }
-    setBusy(null)
+    setBusy(false)
   }
 
   function updateAction(msgId: number, a: Partial<Action> & { id: number }) {
@@ -72,13 +72,13 @@ export default function Assistant() {
       const rs = await api<Action[]>(`/api/ai/messages/${msgId}/approve-all`, { method: 'POST' })
       rs.forEach((r) => updateAction(msgId, r))
       refreshTeam(); refreshUnread()
-      const failed = rs.filter((r) => r.status === 'failed')
-      toast(failed.length ? `${failed.length} حاجة معرفتش أعملها` : 'اتعمل')
+      const failed = rs.filter((r) => r.status === 'failed').length
+      toast(failed ? `${failed} change${failed === 1 ? '' : 's'} couldn’t be applied` : 'All applied')
     } catch (e) { toast((e as Error).message) }
   }
 
   async function clear() {
-    if (!confirm('تمسح المحادثة؟ التاسكات مش هتتمسح.')) return
+    if (!confirm('Clear this conversation? Your tasks stay as they are.')) return
     await api('/api/ai/messages', { method: 'DELETE' }).catch(() => {})
     setMsgs([])
   }
@@ -88,69 +88,69 @@ export default function Assistant() {
   return (
     <main className="page assistant">
       <header className="page-head row">
-        <h1>المساعد</h1>
-        {msgs.length > 0 && <button className="link-btn" onClick={clear}>امسح المحادثة</button>}
+        <h1>Assistant</h1>
+        {msgs.length > 0 && <button className="link-btn" onClick={clear}>Clear chat</button>}
       </header>
 
       <div className="chat" aria-live="polite">
         {msgs.length === 0 && !busy && (
           <div className="chat-intro">
-            <p>دوس على المايك واحكي بالمصري: إيه المشاريع اللي عندكم، الديدلاين إمتى، ومين فاضي. هو هيقسم الشغل ويقترح.</p>
+            <p>Tap the mic and talk in Arabic, English or both: what projects you have, when they’re due, who’s free. The assistant splits the work and suggests a plan.</p>
             <ul className="examples">
-              {EXAMPLES.map((e) => <li key={e}><button onClick={() => sendText(e)}>«{e}»</button></li>)}
+              {EXAMPLES.map((e) => <li key={e}><button onClick={() => sendText(e)}>“{e}”</button></li>)}
             </ul>
-            {!me?.ai_auto_approve && <p className="hint">أي تغيير هيقترحه هيستنى موافقتك. تقدر تخليه ينفذ على طول من الإعدادات.</p>}
+            {!me?.ai_auto_approve && <p className="hint">Every change it suggests waits for your approval. You can let it apply changes right away in Settings.</p>}
           </div>
         )}
 
         {msgs.map((m) => (
           <div key={m.id} className={`bubble ${m.role}`}>
-            {m.role === 'user' && m.via_voice && <span className="voice-tag">بالصوت</span>}
+            {m.role === 'user' && m.via_voice && <span className="voice-tag">Voice</span>}
             <p dir="auto">{m.content}</p>
             {m.actions.length > 0 && (
               <div className="actions">
                 {m.actions.map((a) => (
                   <div key={a.id} className={`action a-${a.status}`}>
-                    <p className="action-text">{a.summary}</p>
+                    <p className="action-text" dir="auto">{a.summary}</p>
                     {a.status === 'pending' ? (
                       <div className="action-btns">
-                        <button className="btn primary small" onClick={() => decide(m.id, a.id, true)}>موافق</button>
-                        <button className="btn ghost small" onClick={() => decide(m.id, a.id, false)}>لأ</button>
+                        <button className="btn primary small" onClick={() => decide(m.id, a.id, true)}>Approve</button>
+                        <button className="btn ghost small" onClick={() => decide(m.id, a.id, false)}>Skip</button>
                       </div>
                     ) : (
                       <p className="action-status">
-                        {a.status === 'done' ? 'اتعمل' : a.status === 'rejected' ? 'اتلغى' : `معرفتش: ${a.result}`}
+                        {a.status === 'done' ? 'Applied' : a.status === 'rejected' ? 'Skipped' : `Couldn’t apply: ${a.result}`}
                       </p>
                     )}
                   </div>
                 ))}
                 {m.actions.filter((a) => a.status === 'pending').length > 1 && (
-                  <button className="btn primary wide" onClick={() => approveAll(m.id)}>وافق على الكل</button>
+                  <button className="btn primary wide" onClick={() => approveAll(m.id)}>Approve all</button>
                 )}
               </div>
             )}
           </div>
         ))}
-        {busy === 'thinking' && <div className="bubble assistant thinking"><span /><span /><span /></div>}
+        {busy && <div className="bubble assistant thinking" aria-label="Thinking"><span /><span /><span /></div>}
         <div ref={endRef} />
       </div>
 
       <div className="composer">
         {typing ? (
           <form className="type-row" onSubmit={(e) => { e.preventDefault(); sendText(text) }}>
-            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="اكتب هنا…" autoFocus disabled={!!busy} />
-            <button className="btn primary small" disabled={!!busy || !text.trim()}>ابعت</button>
-            <button type="button" className="icon-btn" aria-label="ارجع للمايك" onClick={() => setTyping(false)}>🎙</button>
+            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a message…" dir="auto" autoFocus disabled={busy} />
+            <button className="btn primary small" disabled={busy || !text.trim()}>Send</button>
+            <button type="button" className="icon-btn" aria-label="Back to the mic" onClick={() => setTyping(false)}>🎙</button>
           </form>
         ) : (
           <div className="mic-row">
-            {rec.recording && <button className="link-btn" onClick={rec.cancel}>إلغاء</button>}
+            {rec.recording ? <button className="link-btn" onClick={rec.cancel}>Cancel</button> : <span />}
             <button
               className={`mic ${rec.recording ? 'live' : ''}`}
               style={{ ['--ring' as string]: ring }}
-              disabled={busy === 'thinking'}
+              disabled={busy}
               onClick={() => (rec.recording ? rec.stop() : rec.start())}
-              aria-label={rec.recording ? 'خلصت كلام، ابعت' : 'اتكلم'}
+              aria-label={rec.recording ? 'Stop and send' : 'Start talking'}
             >
               <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden>
                 {rec.recording
@@ -160,11 +160,11 @@ export default function Assistant() {
             </button>
             {rec.recording
               ? <span className="rec-time" aria-live="off">{fmt(rec.seconds)}</span>
-              : <button className="link-btn" onClick={() => setTyping(true)}>اكتب بدل كده</button>}
+              : <button className="link-btn" onClick={() => setTyping(true)}>Type instead</button>}
           </div>
         )}
         <p className="mic-caption">
-          {rec.recording ? 'بسمعك… دوس تاني لما تخلص' : busy === 'thinking' ? 'بيفكر…' : 'دوس واتكلم'}
+          {rec.recording ? 'Listening… tap again when you’re done' : busy ? 'Thinking…' : 'Tap and talk'}
         </p>
       </div>
     </main>

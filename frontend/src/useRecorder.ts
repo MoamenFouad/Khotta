@@ -40,7 +40,7 @@ export function useRecorder(onDone: (blob: Blob, ext: string) => void) {
   const start = useCallback(async () => {
     setError(null)
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setError('الجهاز ده مش بيدعم التسجيل، اكتب بدل كده')
+      setError('This device can’t record audio. Type instead.')
       return
     }
     try {
@@ -86,7 +86,7 @@ export function useRecorder(onDone: (blob: Blob, ext: string) => void) {
       tick()
     } catch {
       cleanup()
-      setError('محتاج إذن المايك: من إعدادات الآيفون افتح Safari وبعدين Microphone')
+      setError('Khotta needs the microphone. Allow it in Settings › Safari › Microphone.')
     }
   }, [cleanup, stop])
 

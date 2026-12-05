@@ -7,11 +7,11 @@ import { PROJECT_COLORS, daysLeft, dueLabel, fromLocalInput } from '../util'
 
 export function deadlineText(iso: string | null) {
   const d = daysLeft(iso)
-  if (d === null) return 'من غير ديدلاين'
-  if (d < 0) return `الديدلاين عدّى (${dueLabel(iso)})`
-  if (d === 0) return 'الديدلاين النهارده'
-  if (d === 1) return 'الديدلاين بكرة'
-  return `فاضل ${d} يوم`
+  if (d === null) return 'No deadline'
+  if (d < 0) return `Deadline passed (${dueLabel(iso)})`
+  if (d === 0) return 'Due today'
+  if (d === 1) return 'Due tomorrow'
+  return `${d} days left`
 }
 
 export default function Projects() {
@@ -37,7 +37,7 @@ export default function Projects() {
   }
 
   async function create() {
-    if (!name.trim()) { toast('اكتب اسم المشروع'); return }
+    if (!name.trim()) { toast('Give the project a name'); return }
     try {
       const p = await api<Project>('/api/projects', { body: { name, deadline: fromLocalInput(deadline), color, member_ids: members } })
       setCreating(false)
@@ -50,14 +50,14 @@ export default function Projects() {
   return (
     <main className="page">
       <header className="page-head row">
-        <h1>المشاريع</h1>
-        <button className="btn primary small" onClick={openCreate}>مشروع جديد</button>
+        <h1>Projects</h1>
+        <button className="btn primary small" onClick={openCreate}>New project</button>
       </header>
 
       {!list && <Spinner />}
       {shown && shown.length === 0 && (
-        <Empty title="لسه مفيش مشاريع">
-          <p>اعمل أول مشروع، أو قول للمايك «عندنا مشروع كذا ديدلاينه يوم كذا».</p>
+        <Empty title="No projects yet">
+          <p>Create one here, or tap the mic and tell the assistant what it is and when it’s due.</p>
         </Empty>
       )}
 
@@ -70,12 +70,12 @@ export default function Projects() {
               style={{ ['--pc' as string]: p.color }}>
               <span className="project-top">
                 <span className="project-name" dir="auto">{p.name}</span>
-                {p.my_role === 'admin' && <span className="role-tag">أدمن</span>}
+                {p.my_role === 'admin' && <span className="role-tag">Admin</span>}
               </span>
               <span className={`project-deadline ${d !== null && d <= 3 ? 'near' : ''}`}>{deadlineText(p.deadline)}</span>
-              <span className="progress" aria-label={`${pct}% خلص`}><i style={{ width: `${pct}%` }} /></span>
+              <span className="progress" aria-label={`${pct}% done`}><i style={{ width: `${pct}%` }} /></span>
               <span className="project-foot">
-                <span>{p.done_count} من {p.task_count} خلصوا</span>
+                <span>{p.done_count} of {p.task_count} done</span>
                 <span className="avatars">
                   {p.members.map((m) => <Avatar key={m.user_id} id={m.user_id} name={people[m.user_id]?.name} size={22} />)}
                 </span>
@@ -86,25 +86,25 @@ export default function Projects() {
       </div>
 
       <button className="link-btn center" onClick={() => setArchived(!archived)}>
-        {archived ? 'اخفي المشاريع المتقفلة' : 'وريني المشاريع المتقفلة كمان'}
+        {archived ? 'Hide archived projects' : 'Show archived projects'}
       </button>
 
-      <Sheet open={creating} onClose={() => setCreating(false)} title="مشروع جديد">
-        <label className="field"><span>اسم المشروع</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="مثلاً: Guest Housing System" autoFocus />
+      <Sheet open={creating} onClose={() => setCreating(false)} title="New project">
+        <label className="field"><span>Name</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Guest Housing System" autoFocus />
         </label>
-        <label className="field"><span>الديدلاين</span>
+        <label className="field"><span>Deadline</span>
           <input type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
         </label>
-        <div className="field"><span>اللون</span>
+        <div className="field"><span>Color</span>
           <div className="swatches">
             {PROJECT_COLORS.map((c) => (
               <button key={c} type="button" className={`swatch ${c === color ? 'on' : ''}`} style={{ background: c }}
-                aria-label={`لون ${c}`} aria-pressed={c === color} onClick={() => setColor(c)} />
+                aria-label={`Color ${c}`} aria-pressed={c === color} onClick={() => setColor(c)} />
             ))}
           </div>
         </div>
-        <div className="field"><span>مين معاك فيه</span>
+        <div className="field"><span>Who’s on it</span>
           <div className="chips">
             {(team?.people || []).filter((p) => p.id !== me?.id).map((p) => (
               <button key={p.id} type="button" className={`chip ${members.includes(p.id) ? 'on' : ''}`} aria-pressed={members.includes(p.id)}
@@ -113,10 +113,10 @@ export default function Projects() {
               </button>
             ))}
           </div>
-          <small className="hint">انت هتبقى الأدمن، وتقدر تخلي حد تاني أدمن بعدين.</small>
+          <small className="hint">You’ll be the admin. You can make others admins later.</small>
         </div>
         <div className="sheet-actions">
-          <button className="btn primary" onClick={create}>اعمل المشروع</button>
+          <button className="btn primary" onClick={create}>Create project</button>
         </div>
       </Sheet>
     </main>
