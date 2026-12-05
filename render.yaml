@@ -3,6 +3,7 @@ services:
     name: khotta
     runtime: docker
     plan: free
+    region: frankfurt # closest Render region to Egypt; pick Neon's Frankfurt region too
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
