@@ -402,3 +402,53 @@ def test_claude_connector(c, team):
 def test_discovery_paths_are_not_the_app_page(c):
     assert c.get("/.well-known/oauth-protected-resource").status_code == 404
     assert c.get("/.well-known/oauth-authorization-server").status_code == 404
+
+
+def test_chat_with_a_file_then_follow_up(c, team, monkeypatch):
+    import io
+    import docx
+    mo = team["Mo"]
+    d = docx.Document()
+    d.add_heading("CSE321 Compilers Project", 0)
+    d.add_paragraph("Phase 1: lexer, due 14/12. Phase 2: parser and AST, due 21/12.")
+    d.add_paragraph("Deliverable: a report and a demo. Grading: code 60%, report 40%.")
+    buf = io.BytesIO(); d.save(buf)
+    seen = []
+    monkeypatch.setattr(ai, "_chat_completion", lambda m, t: seen.append(list(m)) or {"content": "Here's a plan."})
+    r = c.post("/api/ai/chat-file", headers=H(mo["token"]),
+               files={"file": ("compilers.docx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+               data={"text": ""})
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["files"] == [{"name": "compilers.docx", "kind": "Word document"}]
+    note = [m["content"] for m in seen[0] if m["role"] == "system" and "attached" in m["content"]][0]
+    assert "Phase 2: parser and AST" in note and "Grading" in note
+    # A follow-up still sees the file
+    c.post("/api/ai/chat", headers=H(mo["token"]), json={"text": "split phase 1 between us"})
+    assert any("compilers.docx" in m["content"] for m in seen[1] if m["role"] == "system")
+    # Unsupported files get a clear answer
+    bad = c.post("/api/ai/chat-file", headers=H(mo["token"]), files={"file": ("old.doc", b"x" * 100, "application/msword")})
+    assert bad.status_code == 400 and "PDF" in bad.json()["detail"]
+    # Messages list shows the file
+    msgs = c.get("/api/ai/messages", headers=H(mo["token"])).json()
+    assert any(f["name"] == "compilers.docx" for m in msgs for f in m.get("files", []))
+
+
+def test_long_files_are_condensed_to_what_matters():
+    from app import files
+    filler = "\n".join(f"Background sentence number {i} about the history of compilers." for i in range(800))
+    text = "Intro\n" + filler + "\nFinal report due 20/12/2026\nYou must submit the demo video."
+    out, condensed = files.condense(text, 6000)
+    assert condensed and len(out) <= 6200
+    assert "due 20/12/2026" in out and "must submit the demo" in out
+
+
+def test_live_transcript_uses_the_fast_model(c, team, monkeypatch):
+    mo = team["Mo"]
+    used = []
+    monkeypatch.setattr(ai, "transcribe", lambda data, fn, ct, hint="", fast=False: used.append(fast) or "اعمل خطة")
+    r = c.post("/api/ai/transcribe", headers=H(mo["token"]), files={"audio": ("v.m4a", b"0" * 2000, "audio/mp4")}, data={"quick": "true"})
+    assert r.json() == {"text": "اعمل خطة"} and used == [True]
+    r = c.post("/api/ai/transcribe", headers=H(mo["token"]), files={"audio": ("v.m4a", b"0" * 2000, "audio/mp4")})
+    assert used == [True, False]
+    # Too little audio for a preview is just empty, not an error
+    assert c.post("/api/ai/transcribe", headers=H(mo["token"]), files={"audio": ("v.m4a", b"0" * 10, "audio/mp4")}, data={"quick": "true"}).json() == {"text": ""}

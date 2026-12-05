@@ -10,6 +10,10 @@ deadlines and dependencies, then reminds everyone with push notifications.
   transcribes it, an LLM with tool calling plans it: creates projects, splits work into
   tasks, balances load across the team, sets deadlines with a safety margin, links
   dependencies. Typing is there as a fallback.
+- **Live transcript.** While you talk, what the assistant hears appears on screen. Stop to check and
+  fix the text before sending, or tap Send to send it straight away.
+- **Plans from files.** Attach a project brief as PDF, Word, PowerPoint, text or a photo, and the
+  assistant plans from its deliverables, requirements and dates. Follow-up messages still see the file.
 - **Plans from GitHub repos.** Paste a public repo link and the assistant reads its README,
   file tree and open issues, then proposes a project with tasks based on what's built and
   what's missing. Add `GITHUB_TOKEN` (optional) to go past GitHub's 60 reads an hour.

@@ -13,11 +13,12 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import files as F
 from . import github as GH
 from . import planning as P
 from . import services as S
 from .config import get_settings
-from .models import ChatMessage, PendingAction, Project, Task, User, utcnow
+from .models import ChatAttachment, ChatMessage, PendingAction, Project, Task, User, utcnow
 
 log = logging.getLogger("khotta.ai")
 
@@ -49,10 +50,11 @@ def _raise_for(resp: httpx.Response):
         raise AIError(502, "The assistant didn't answer. Try again.")
 
 
-def transcribe(audio: bytes, filename: str, content_type: str, hint: str = "") -> str:
+def transcribe(audio: bytes, filename: str, content_type: str, hint: str = "", fast: bool = False) -> str:
     s = get_settings()
     files = {"file": (filename or "voice.m4a", audio, content_type or "audio/mp4")}
-    data = {"model": s.ai_stt_model, "language": "ar", "response_format": "json", "temperature": "0"}
+    model = s.ai_stt_fast_model if fast else s.ai_stt_model
+    data = {"model": model, "language": "ar", "response_format": "json", "temperature": "0"}
     if hint:
         data["prompt"] = hint[:800]
     with httpx.Client(timeout=60) as c:
@@ -443,8 +445,10 @@ def _history(db: Session, user: User, limit: int = 10) -> list[dict]:
 
 def message_out(db: Session, m: ChatMessage) -> dict:
     actions = db.scalars(select(PendingAction).where(PendingAction.message_id == m.id).order_by(PendingAction.id)).all()
+    files = db.scalars(select(ChatAttachment).where(ChatAttachment.message_id == m.id)).all() if m.role == "user" else []
     return {"id": m.id, "role": m.role, "content": m.content, "via_voice": m.via_voice,
             "created_at": S.iso(m.created_at),
+            "files": [{"name": f.filename, "kind": f.kind} for f in files],
             "actions": [{"id": a.id, "tool": a.tool, "summary": a.summary, "status": a.status, "result": a.result}
                         for a in actions]}
 
@@ -458,8 +462,10 @@ def _parse_args(raw) -> dict:
         return {}
 
 
-def chat(db: Session, user: User, text: str, via_voice: bool = False) -> dict:
+def chat(db: Session, user: User, text: str, via_voice: bool = False, attachment: ChatAttachment | None = None) -> dict:
     text = (text or "").strip()
+    if not text and attachment:
+        text = "Read this file and make a plan from it."
     if not text:
         raise AIError(400, "I didn't catch anything. Try again.")
 
@@ -467,10 +473,14 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False) -> dict:
     user_msg = ChatMessage(user_id=user.id, role="user", content=text, via_voice=via_voice)
     db.add(user_msg)
     db.flush()
+    if attachment:
+        attachment.message_id = user_msg.id
+        db.flush()
 
     messages = [
         {"role": "system", "content": system_prompt(db, user)},
         *history,
+        *_file_notes(db, user, attachment),
         *_repo_notes(text),
         {"role": "user", "content": text},
     ]
@@ -575,6 +585,25 @@ def run_read_tool(name: str, args: dict) -> str:
         except httpx.HTTPError:
             return "Could not reach GitHub right now."
     return f"Unknown tool {name}"
+
+
+def _file_notes(db: Session, user: User, new: ChatAttachment | None) -> list[dict]:
+    """The file sent now, or else the most recent file from the last few messages, as text for the model."""
+    att, budget = new, F.BUDGET
+    if att is None:
+        recent = db.scalars(select(ChatMessage.id).where(ChatMessage.user_id == user.id)
+                            .order_by(ChatMessage.id.desc()).limit(6)).all()
+        if recent:
+            att = db.scalar(select(ChatAttachment).where(ChatAttachment.message_id.in_(recent))
+                            .order_by(ChatAttachment.id.desc()))
+        budget = F.FOLLOWUP_BUDGET
+    if att is None:
+        return []
+    body, condensed = F.condense(att.text, budget)
+    note = (f"The user attached “{att.filename}” ({att.kind}, {len(att.text):,} characters"
+            f"{', condensed to fit' if condensed else ''}). Plan from what it actually says: deliverables, requirements, "
+            f"dates and grading. If a date in it has no year, it's the coming one. Its text:\n{body}")
+    return [{"role": "system", "content": note}]
 
 
 def _repo_notes(text: str) -> list[dict]:

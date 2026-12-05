@@ -124,6 +124,7 @@ export interface ChatMsg {
   via_voice: boolean
   created_at: string
   actions: Action[]
+  files?: { name: string; kind: string }[]
 }
 
 const TOKEN_KEY = 'khotta.token'

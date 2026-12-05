@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     ai_base_url: str = "https://api.groq.com/openai/v1"
     ai_chat_model: str = "openai/gpt-oss-120b"
     ai_stt_model: str = "whisper-large-v3"
+    # Faster model for the live transcript while you talk (its own rate limit bucket)
+    ai_stt_fast_model: str = "whisper-large-v3-turbo"
+    # Reads text from attached images
+    ai_vision_model: str = "meta-llama/llama-4-scout-17b-16e-instruct"
     # Optional: lets the assistant read GitHub repos past the 60-an-hour anonymous limit
     github_token: str = ""
 

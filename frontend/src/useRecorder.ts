@@ -19,6 +19,8 @@ export function useRecorder(onDone: (blob: Blob, ext: string) => void) {
   const timer = useRef<number>(0)
   const audioCtx = useRef<AudioContext | null>(null)
   const cancelled = useRef(false)
+  const chunksRef = useRef<BlobPart[]>([])
+  const typeRef = useRef('audio/mp4')
   const doneRef = useRef(onDone)
   doneRef.current = onDone
 
@@ -49,6 +51,8 @@ export function useRecorder(onDone: (blob: Blob, ext: string) => void) {
       const mime = pickMime()
       const r = new MediaRecorder(s, mime ? { mimeType: mime } : undefined)
       const chunks: BlobPart[] = []
+      chunksRef.current = chunks
+      typeRef.current = r.mimeType || mime || 'audio/mp4'
       r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
       r.onstop = () => {
         const type = r.mimeType || mime || 'audio/mp4'
@@ -58,7 +62,8 @@ export function useRecorder(onDone: (blob: Blob, ext: string) => void) {
         cancelled.current = false
       }
       rec.current = r
-      r.start()
+      // 1 second slices: the audio so far can be sent for the live transcript while you talk.
+      r.start(1000)
       setRecording(true)
       setSeconds(0)
       const t0 = Date.now()
@@ -101,5 +106,14 @@ export function useRecorder(onDone: (blob: Blob, ext: string) => void) {
     cleanup()
   }, [cleanup])
 
-  return { recording, seconds, level, error, start, stop, cancel }
+  /** Everything recorded so far, as one playable file (the first slice carries the header). */
+  const snapshot = useCallback((): { blob: Blob; ext: string } | null => {
+    const parts = chunksRef.current
+    if (!parts.length) return null
+    const type = typeRef.current
+    const ext = type.includes('webm') ? 'webm' : type.includes('ogg') ? 'ogg' : 'm4a'
+    return { blob: new Blob(parts, { type }), ext }
+  }, [])
+
+  return { recording, seconds, level, error, start, stop, cancel, snapshot }
 }
