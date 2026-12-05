@@ -7,10 +7,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import models  # noqa: F401  (registers tables)
+from . import migrate, models  # noqa: F401  (registers tables)
 from .config import get_settings
 from .db import Base, engine
-from .routers import assistant, auth_routes, notifications, projects, team
+from .routers import assistant, auth_routes, notifications, projects, team, mcp
 from .scheduler import loop
 from .services import ServiceError
 
@@ -20,6 +20,7 @@ logging.basicConfig(level=logging.INFO)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
+    migrate.run(engine)
     task = asyncio.create_task(loop()) if get_settings().run_scheduler else None
     yield
     if task:
@@ -34,7 +35,7 @@ async def service_error(_: Request, exc: ServiceError):
     return JSONResponse({"detail": exc.message}, status_code=exc.status)
 
 
-for r in (auth_routes, team, projects, notifications, assistant):
+for r in (auth_routes, team, projects, notifications, assistant, mcp):
     app.include_router(r.router)
 
 
@@ -52,7 +53,9 @@ if _dist.exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        if path.startswith("api/"):
+        # API, connector and discovery paths never fall back to the app page. Claude's connector
+        # setup checks /.well-known/ for OAuth; a clean 404 tells it the link itself is the key.
+        if path.startswith(("api/", "mcp", ".well-known/")):
             return JSONResponse({"detail": "Not found"}, status_code=404)
         f = (_dist / path).resolve()
         if path and f.is_file() and _dist in f.parents:

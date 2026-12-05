@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import planning
 from .. import services as S
 from ..auth import current_user
 from ..db import get_db
@@ -40,6 +41,7 @@ class TaskIn(BaseModel):
     priority: str = "medium"
     status: str = "todo"
     estimate_hours: float | None = None
+    start_at: str | None = None
     depends_on: list[int] = []
 
 
@@ -51,11 +53,25 @@ class TaskPatch(BaseModel):
     priority: str | None = None
     status: str | None = None
     estimate_hours: float | None = None
+    start_at: str | None = None
     position: float | None = None
 
 
 class DependencyIn(BaseModel):
     depends_on_id: int
+
+
+class ChecklistIn(BaseModel):
+    texts: list[str] = Field(min_length=1, max_length=30)
+
+
+class ChecklistPatch(BaseModel):
+    text: str | None = None
+    done: bool | None = None
+
+
+class CommentIn(BaseModel):
+    body: str = Field(min_length=1, max_length=4000)
 
 
 # ---------- projects ----------
@@ -157,3 +173,58 @@ def remove_dep(task_id: int, depends_on_id: int, user: User = Depends(current_us
     S.remove_dependency(db, user, task_id, depends_on_id)
     db.commit()
     return S.task_out(db, db.get(Task, task_id))
+
+
+@router.get("/projects/{project_id}/timeline")
+def timeline(project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    p = S.get_project(db, project_id, user)
+    return planning.schedule(db, p, user.timezone)
+
+
+# ---------- checklist ----------
+
+@router.get("/tasks/{task_id}/checklist")
+def get_checklist(task_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return [S.checklist_out(c) for c in S.checklist(db, user, task_id)]
+
+
+@router.post("/tasks/{task_id}/checklist")
+def add_checklist(task_id: int, body: ChecklistIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    S.add_checklist_items(db, user, task_id, body.texts)
+    db.commit()
+    return [S.checklist_out(c) for c in S.checklist(db, user, task_id)]
+
+
+@router.patch("/checklist/{item_id}")
+def patch_checklist(item_id: int, body: ChecklistPatch, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    item = S.update_checklist_item(db, user, item_id, body.text, body.done)
+    db.commit()
+    return S.checklist_out(item)
+
+
+@router.delete("/checklist/{item_id}")
+def delete_checklist(item_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    S.delete_checklist_item(db, user, item_id)
+    db.commit()
+    return {"ok": True}
+
+
+# ---------- comments ----------
+
+@router.get("/tasks/{task_id}/comments")
+def get_comments(task_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return [S.comment_out(c) for c in S.comments(db, user, task_id)]
+
+
+@router.post("/tasks/{task_id}/comments")
+def add_comment(task_id: int, body: CommentIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    c = S.add_comment(db, user, task_id, body.body)
+    db.commit()
+    return S.comment_out(c)
+
+
+@router.delete("/comments/{comment_id}")
+def delete_comment(comment_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    S.delete_comment(db, user, comment_id)
+    db.commit()
+    return {"ok": True}

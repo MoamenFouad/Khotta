@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { api, type Priority, type Status, type Task } from './api'
-import { I, Sheet, SheetNav } from './components'
+import { api, type ChecklistItem, type Comment, type Priority, type Status, type Task } from './api'
+import { Avatar, I, Sheet, SheetNav } from './components'
 import { useApp } from './store'
-import { STATUSES, STATUS_LABEL, fromLocalInput, toLocalInput } from './util'
+import { STATUSES, STATUS_LABEL, fromLocalInput, shortAgo, toLocalInput } from './util'
 
 interface Props {
   open: boolean
@@ -31,6 +31,7 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
   const [priority, setPriority] = useState<Priority>('medium')
   const [assignee, setAssignee] = useState<string>('')
   const [due, setDue] = useState('')
+  const [start, setStart] = useState('')
   const [hours, setHours] = useState<number | null>(null)
   const [deps, setDeps] = useState<number[]>([])
   const [busy, setBusy] = useState(false)
@@ -43,6 +44,7 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
     setPriority(task?.priority || 'medium')
     setAssignee(task?.assignee_id ? String(task.assignee_id) : '')
     setDue(toLocalInput(task?.due_at || null))
+    setStart(toLocalInput(task?.start_at || null))
     setHours(task?.estimate_hours ?? null)
     setDeps(task?.depends_on || [])
   }, [open, task, defaultStatus])
@@ -56,6 +58,7 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
       title: title.trim(), description, status, priority,
       assignee_id: assignee ? Number(assignee) : null,
       due_at: fromLocalInput(due),
+      start_at: fromLocalInput(start),
       estimate_hours: hours,
     }
     try {
@@ -134,6 +137,11 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
             </div>
           </div>
           <label className="row">
+            <span className="row-icon" style={{ background: '#5AC8FA' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span>
+            <span className="grow">Start</span>
+            <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} aria-label="Start" />
+          </label>
+          <label className="row">
             <span className="row-icon" style={{ background: '#FF3B30' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M7 3v3M17 3v3M4 9h16M5 5h14v15H5z" /></svg></span>
             <span className="grow">Due</span>
             <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Due" />
@@ -164,10 +172,116 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
           </div>
         )}
 
+        {task && <Checklist taskId={task.id} onChanged={onChanged} />}
+        {task && <Comments taskId={task.id} members={members} onChanged={onChanged} />}
+
         {canDelete && (
           <div className="list"><button className="row danger" onClick={remove}>Delete Task</button></div>
         )}
       </div>
     </Sheet>
+  )
+}
+
+
+function Checklist({ taskId, onChanged }: { taskId: number; onChanged: () => void }) {
+  const { toast } = useApp()
+  const [items, setItems] = useState<ChecklistItem[]>([])
+  const [text, setText] = useState('')
+  useEffect(() => { api<ChecklistItem[]>(`/api/tasks/${taskId}/checklist`).then(setItems).catch(() => setItems([])) }, [taskId])
+  const done = items.filter((i) => i.done).length
+
+  const run = async (fn: () => Promise<unknown>) => { try { await fn(); onChanged() } catch (e) { toast((e as Error).message) } }
+  const add = () => {
+    const lines = text.split('\n').map((x) => x.trim()).filter(Boolean)
+    if (!lines.length) return
+    run(async () => { setItems(await api<ChecklistItem[]>(`/api/tasks/${taskId}/checklist`, { body: { texts: lines } })); setText('') })
+  }
+  const toggle = (i: ChecklistItem) => {
+    setItems((all) => all.map((x) => (x.id === i.id ? { ...x, done: !x.done } : x)))
+    run(() => api(`/api/checklist/${i.id}`, { method: 'PATCH', body: { done: !i.done } }))
+  }
+  const remove = (i: ChecklistItem) => {
+    setItems((all) => all.filter((x) => x.id !== i.id))
+    run(() => api(`/api/checklist/${i.id}`, { method: 'DELETE' }))
+  }
+
+  return (
+    <div className="section" style={{ gap: 6 }}>
+      <h3 className="group-header">Checklist{items.length > 0 && <span>{done} of {items.length}</span>}</h3>
+      <div className="list">
+        {items.map((i) => (
+          <div key={i.id} className={`check-item ${i.done ? 'done' : ''}`}>
+            <button className={`check ${i.done ? 'on' : ''}`} onClick={() => toggle(i)} aria-label={i.done ? `Uncheck “${i.text}”` : `Check “${i.text}”`}>
+              {i.done && <I.check size={12} color="#fff" />}
+            </button>
+            <span className="txt" dir="auto">{i.text}</span>
+            <button className="x" onClick={() => remove(i)} aria-label={`Remove “${i.text}”`}><I.close size={14} /></button>
+          </div>
+        ))}
+        <div className="add-line">
+          <I.plus size={20} />
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a step" dir="auto" aria-label="New step"
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} enterKeyHint="done" />
+          {text.trim() && <button className="text-btn" style={{ fontSize: 15, minHeight: 32 }} onClick={add}>Add</button>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function CommentText({ body, names }: { body: string; names: string[] }) {
+  if (!names.length) return <>{body}</>
+  const re = new RegExp(`(@(?:${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}))`, 'gi')
+  return <>{body.split(re).map((part, i) => (i % 2 ? <span key={i} className="at">{part}</span> : part))}</>
+}
+
+function Comments({ taskId, members, onChanged }: { taskId: number; members: { id: number; name: string }[]; onChanged: () => void }) {
+  const { me, people, toast } = useApp()
+  const [items, setItems] = useState<Comment[]>([])
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { api<Comment[]>(`/api/tasks/${taskId}/comments`).then(setItems).catch(() => setItems([])) }, [taskId])
+  const firstNames = members.map((m) => m.name.split(' ')[0])
+
+  async function send() {
+    if (!text.trim()) return
+    setBusy(true)
+    try {
+      const c = await api<Comment>(`/api/tasks/${taskId}/comments`, { body: { body: text.trim() } })
+      setItems((all) => [...all, c]); setText(''); onChanged()
+    } catch (e) { toast((e as Error).message) } finally { setBusy(false) }
+  }
+  async function remove(c: Comment) {
+    try { await api(`/api/comments/${c.id}`, { method: 'DELETE' }); setItems((all) => all.filter((x) => x.id !== c.id)); onChanged() }
+    catch (e) { toast((e as Error).message) }
+  }
+
+  return (
+    <div className="section" style={{ gap: 6 }}>
+      <h3 className="group-header">Comments{items.length > 0 && <span>{items.length}</span>}</h3>
+      <div className="list">
+        {items.map((c) => (
+          <div key={c.id} className="comment">
+            <Avatar id={c.user_id} name={people[c.user_id || 0]?.name} size={30} />
+            <div className="body">
+              <span className="who"><b>{c.user_id === me?.id ? 'You' : people[c.user_id || 0]?.name || 'Someone'}</b>
+                <span>{shortAgo(c.created_at)}{c.user_id === me?.id && <button className="text-btn red" style={{ fontSize: 13, minHeight: 0, padding: '0 0 0 8px' }} onClick={() => remove(c)}>Delete</button>}</span>
+              </span>
+              <span className="txt" dir="auto"><CommentText body={c.body} names={firstNames} /></span>
+            </div>
+          </div>
+        ))}
+        <div className="add-line" style={{ alignItems: 'flex-end' }}>
+          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(4, Math.max(1, text.split('\n').length))}
+            placeholder={`Comment. Type @${firstNames.find((n) => n !== me?.name.split(' ')[0]) || 'Name'} to mention`} dir="auto" aria-label="New comment"
+            style={{ flex: 1, border: 0, resize: 'none', font: 'inherit', fontSize: 16, padding: '8px 0', background: 'transparent', color: 'var(--label)', outline: 'none' }} />
+          <button className="round-btn filled" style={{ width: 32, height: 32, marginBottom: 4 }} onClick={send} disabled={busy || !text.trim()} aria-label="Send comment">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+          </button>
+        </div>
+      </div>
+      <p className="footnote">The owner, the creator and anyone you @mention get a notification.</p>
+    </div>
   )
 }

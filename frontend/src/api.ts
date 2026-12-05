@@ -52,12 +52,45 @@ export interface Task {
   assignee_id: number | null
   due_at: string | null
   estimate_hours: number | null
+  start_at: string | null
   position: number
   created_by: number | null
   depends_on: number[]
   blocked: boolean
   created_at: string
   completed_at: string | null
+  checklist_total: number
+  checklist_done: number
+  comment_count: number
+}
+
+export interface ChecklistItem { id: number; text: string; done: boolean; position: number }
+export interface Comment { id: number; task_id: number; user_id: number | null; body: string; created_at: string }
+
+export interface TimelineTask {
+  id: number
+  title: string
+  status: Status
+  assignee_id: number | null
+  start: string
+  end: string
+  due_at: string | null
+  depends_on: number[]
+  estimated: boolean
+  squeezed: boolean
+  critical: boolean
+  late: boolean
+  at_risk: boolean
+  forecast_end: string | null
+}
+
+export interface Timeline {
+  tasks: TimelineTask[]
+  critical_path: number[]
+  forecast_end: string | null
+  deadline: string | null
+  slack_hours: number | null
+  summary: string
 }
 
 export interface ProjectDetail {

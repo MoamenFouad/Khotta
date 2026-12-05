@@ -102,6 +102,8 @@ export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blo
             {task.blocked && <span className="tag purple">Waiting</span>}
             {blocks > 0 && <span className="tag">Blocks {blocks}</span>}
             {task.estimate_hours ? <span className="tag blue">{task.estimate_hours} h</span> : null}
+            {task.checklist_total > 0 && <span className={`tag ${task.checklist_done === task.checklist_total ? 'green' : ''}`}>☑ {task.checklist_done}/{task.checklist_total}</span>}
+            {task.comment_count > 0 && <span className="tag">💬 {task.comment_count}</span>}
           </span>
         ) : (
           (dueText || projectName) && (

@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, type ProjectDetail, type Status, type Task } from '../api'
 import { Avatar, I, Sheet, SheetNav, Spinner, TaskRow } from '../components'
 import { TaskSheet } from '../TaskSheet'
+import { Timeline } from '../Timeline'
 import { useApp } from '../store'
 import { STATUSES, STATUS_COLOR, STATUS_LABEL, daysLeft, dueState, shortDate, fromLocalInput, shortAgo, toLocalInput } from '../util'
+
+type View = 'list' | 'board' | 'timeline'
+const VIEW_KEY = 'khotta.projectView'
+const readView = (): View => { try { return (localStorage.getItem(VIEW_KEY) as View) || 'list' } catch { return 'list' } }
 
 interface Act { id: number; user_id: number | null; task_id: number | null; action: string; detail: string; created_at: string }
 
@@ -21,11 +26,15 @@ export default function ProjectBoard() {
   const [sheetTask, setSheetTask] = useState<Task | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [view, setViewState] = useState<View>(readView)
+  const [version, setVersion] = useState(0)
+  const boardRef = useRef<HTMLDivElement>(null)
+  const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } }
 
   const load = useCallback(async () => {
     try {
       const [d, a] = await Promise.all([api<ProjectDetail>(`/api/projects/${pid}`), api<Act[]>(`/api/projects/${pid}/activity`)])
-      setData(d); setActs(a)
+      setData(d); setActs(a); setVersion((v) => v + 1)
     } catch (e) { toast((e as Error).message); nav('/projects') }
   }, [pid, toast, nav])
   useEffect(() => { load() }, [load])
@@ -45,6 +54,17 @@ export default function ProjectBoard() {
     visible.forEach((t) => out[t.status].push(t))
     return out
   }, [visible])
+
+  // Open the board on the first stage that has something in it.
+  const hasData = !!data
+  useEffect(() => {
+    const el = boardRef.current
+    if (view !== 'board' || !el) return
+    const first = STATUSES.findIndex((s) => byStage[s].length > 0)
+    const col = el.children[Math.max(0, first)] as HTMLElement | undefined
+    if (col) el.scrollLeft = col.offsetLeft - 16
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, hasData])
   const current: Status = stage || (['in_progress', 'todo', 'review', 'backlog', 'done'] as Status[]).find((s) => byStage[s].length) || 'todo'
 
   if (!data) return <main className="page"><Spinner /></main>
@@ -64,6 +84,10 @@ export default function ProjectBoard() {
     } catch (e) { toast((e as Error).message) }
   }
   const openTask = (t: Task | null) => { setSheetTask(t); setSheetOpen(true) }
+  const openById = (tid: number) => { const t = tasks.find((x) => x.id === tid); if (t) openTask(t) }
+  async function move(t: Task, to: Status) {
+    try { await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { status: to } }); load(); refreshTeam() } catch (e) { toast((e as Error).message) }
+  }
 
   const actText = (a: Act) => {
     const who = a.user_id === me?.id ? 'You' : (people[a.user_id || 0]?.name || 'Someone').split(' ')[0]
@@ -129,44 +153,89 @@ export default function ProjectBoard() {
         </div>
       </div>
 
-      <div className="pills" role="tablist" aria-label="Stage">
-        {STATUSES.map((s) => (
-          <button key={s} role="tab" aria-selected={current === s} className={`pill ${current === s ? 'on' : ''}`} onClick={() => setStage(s)}>
-            {STATUS_LABEL[s]} <span className="c">{byStage[s].length}</span>
+      <div className="seg tall view-switch" role="radiogroup" aria-label="View">
+        {(['list', 'board', 'timeline'] as View[]).map((v) => (
+          <button key={v} role="radio" aria-checked={view === v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>
+            {v === 'list' ? 'List' : v === 'board' ? 'Board' : 'Timeline'}
           </button>
         ))}
       </div>
 
-      <div className="list">
-        {byStage[current].map((t) => (
-          <TaskRow key={t.id} task={t} rich showAssignee blocks={blocksCount(t)} onOpen={() => openTask(t)} onToggle={() => toggle(t)} />
-        ))}
-        {byStage[current].length === 0 && <p className="empty-row">Nothing in {STATUS_LABEL[current]}{mineOnly ? ' for you' : ''}.</p>}
-        {current !== 'done' && (
-          <button className="row link" onClick={() => openTask(null)} style={{ minHeight: 48 }}>
-            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#0066DB" /><path d="M12 7v10M7 12h10" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" /></svg>
-            New Task
-          </button>
-        )}
-      </div>
+      {view === 'timeline' && <Timeline projectId={pid} projectName={project.name} version={version} mineOnly={mineOnly} onOpen={openById} />}
 
-      {waiting.length > 0 && (
-        <section className="section" style={{ gap: 6 }}>
-          <h3 className="group-header">Waiting on other tasks</h3>
-          <div className="list icons">
-            {waiting.map((t) => (
-              <button key={t.id} className="row" style={{ padding: '10px 16px' }} onClick={() => openTask(t)}>
-                <span className="row-icon" style={{ width: 28, height: 28, background: '#AF52DE' }}><I.lock size={16} /></span>
-                <span className="grow" style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span dir="auto">{t.title}</span>
-                  <span style={{ fontSize: 15, color: '#6C6C70' }}>Starts when {t.depends_on.map(titleOf).filter(Boolean).join(' and ')} {t.depends_on.length > 1 ? 'are' : 'is'} done</span>
-                </span>
-                <Avatar id={t.assignee_id} name={people[t.assignee_id || 0]?.name} size={28} />
-              </button>
-            ))}
-          </div>
-        </section>
+      {view === 'board' && (
+        <div className="board" aria-label="Board" ref={boardRef}>
+          {STATUSES.map((s, i) => (
+            <section key={s} className="col" aria-label={STATUS_LABEL[s]}>
+              <div className="col-head"><i style={{ background: STATUS_COLOR[s] }} />{STATUS_LABEL[s]} <span className="n">{byStage[s].length}</span></div>
+              {byStage[s].map((t) => {
+                const state = dueState(t.due_at, t.status === 'done')
+                return (
+                  <div key={t.id} className="card-task">
+                    <button style={{ border: 0, background: 'none', padding: 0, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 8, color: 'inherit' }} onClick={() => openTask(t)}>
+                      <span className="t" dir="auto">{t.title}</span>
+                      <span className="meta">
+                        <Avatar id={t.assignee_id} name={people[t.assignee_id || 0]?.name} size={22} />
+                        {t.due_at && <span className={`tag ${state === 'overdue' ? 'red' : state === 'today' ? 'orange' : ''}`}>{shortDate(t.due_at)}</span>}
+                        {t.blocked && t.status !== 'done' && <span className="tag purple">Waiting</span>}
+                        {t.checklist_total > 0 && <span className="tag">☑ {t.checklist_done}/{t.checklist_total}</span>}
+                        {t.comment_count > 0 && <span className="tag">💬 {t.comment_count}</span>}
+                      </span>
+                    </button>
+                    <div className="move">
+                      {i > 0 && <button onClick={() => move(t, STATUSES[i - 1])} aria-label={`Move “${t.title}” back to ${STATUS_LABEL[STATUSES[i - 1]]}`}>← {STATUS_LABEL[STATUSES[i - 1]]}</button>}
+                      {i < STATUSES.length - 1 && <button onClick={() => move(t, STATUSES[i + 1])} aria-label={`Move “${t.title}” to ${STATUS_LABEL[STATUSES[i + 1]]}`}>{STATUS_LABEL[STATUSES[i + 1]]} →</button>}
+                    </div>
+                  </div>
+                )
+              })}
+              {byStage[s].length === 0 && <div className="empty-col">Nothing here</div>}
+              {s !== 'done' && <button className="text-btn" style={{ alignSelf: 'flex-start', fontSize: 15 }} onClick={() => { setStage(s); openTask(null) }}>+ New Task</button>}
+            </section>
+          ))}
+        </div>
       )}
+
+      {view === 'list' && <>
+        <div className="pills" role="tablist" aria-label="Stage">
+          {STATUSES.map((s) => (
+            <button key={s} role="tab" aria-selected={current === s} className={`pill ${current === s ? 'on' : ''}`} onClick={() => setStage(s)}>
+              {STATUS_LABEL[s]} <span className="c">{byStage[s].length}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="list">
+          {byStage[current].map((t) => (
+            <TaskRow key={t.id} task={t} rich showAssignee blocks={blocksCount(t)} onOpen={() => openTask(t)} onToggle={() => toggle(t)} />
+          ))}
+          {byStage[current].length === 0 && <p className="empty-row">Nothing in {STATUS_LABEL[current]}{mineOnly ? ' for you' : ''}.</p>}
+          {current !== 'done' && (
+            <button className="row link" onClick={() => openTask(null)} style={{ minHeight: 48 }}>
+              <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#0066DB" /><path d="M12 7v10M7 12h10" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" /></svg>
+              New Task
+            </button>
+          )}
+        </div>
+
+        {waiting.length > 0 && (
+          <section className="section" style={{ gap: 6 }}>
+            <h3 className="group-header">Waiting on other tasks</h3>
+            <div className="list icons">
+              {waiting.map((t) => (
+                <button key={t.id} className="row" style={{ padding: '10px 16px' }} onClick={() => openTask(t)}>
+                  <span className="row-icon" style={{ width: 28, height: 28, background: '#AF52DE' }}><I.lock size={16} /></span>
+                  <span className="grow" style={{ display: 'flex', flexDirection: 'column' }}>
+                    <span dir="auto">{t.title}</span>
+                    <span style={{ fontSize: 15, color: '#6C6C70' }}>Starts when {t.depends_on.map(titleOf).filter(Boolean).join(' and ')} {t.depends_on.length > 1 ? 'are' : 'is'} done</span>
+                  </span>
+                  <Avatar id={t.assignee_id} name={people[t.assignee_id || 0]?.name} size={28} />
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+      </>}
 
       {acts.length > 0 && (
         <section className="section" style={{ gap: 6 }}>

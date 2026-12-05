@@ -13,6 +13,14 @@ deadlines and dependencies, then reminds everyone with push notifications.
 - **Plans from GitHub repos.** Paste a public repo link and the assistant reads its README,
   file tree and open issues, then proposes a project with tasks based on what's built and
   what's missing. Add `GITHUB_TOKEN` (optional) to go past GitHub's 60 reads an hour.
+- **Timeline and critical path.** Each project has List, Board and Timeline views. The timeline
+  shows every task on the calendar with its dependencies, marks the longest chain, and forecasts
+  when the work really ends compared with the deadline.
+- **Checklists and comments.** Small steps inside a task, and comments with @mentions that notify people.
+- **A PM check on AI plans.** Before a plan reaches you, the server checks it for vague tasks,
+  missing estimates, impossible dates, overloaded people and broken dependencies, and the AI fixes them.
+- **Claude connector.** Settings → Claude makes a private link. Add it in Claude under
+  Settings → Connectors → Add custom connector, and Claude can read and edit your projects as you.
 - **Approve or auto-run.** By default every change the assistant proposes waits for your
   approval card. Settings has a switch to let it act right away.
 - **Pipeline per project.** Backlog → To do → In progress → Review → Done, with

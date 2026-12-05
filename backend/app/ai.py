@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import github as GH
+from . import planning as P
 from . import services as S
 from .config import get_settings
 from .models import ChatMessage, PendingAction, Project, Task, User, utcnow
@@ -82,7 +83,8 @@ _task_fields = {
     "assignee_id": {"type": ["integer", "null"], "description": "user id from the team list"},
     "due_at": {"type": ["string", "null"], "description": "ISO 8601 with the user's UTC offset, e.g. 2026-12-07T18:00:00+02:00"},
     "priority": {"type": "string", "enum": ["low", "medium", "high", "urgent"]},
-    "estimate_hours": {"type": ["number", "null"]},
+    "estimate_hours": {"type": ["number", "null"], "description": "focused hours of work, 2 to 8 is a good task size"},
+    "start_at": {"type": ["string", "null"], "description": "planned start, ISO 8601 with offset"},
 }
 
 _plan_item = {"type": "object", "required": ["ref", "title"], "properties": {
@@ -90,6 +92,7 @@ _plan_item = {"type": "object", "required": ["ref", "title"], "properties": {
     **_task_fields,
     "depends_on_refs": {"type": "array", "items": {"type": "string"}},
     "depends_on": {"type": "array", "items": {"type": "integer"}, "description": "ids of existing tasks"},
+    "checklist": {"type": "array", "items": {"type": "string"}, "description": "2 to 6 concrete steps inside the task"},
 }}
 
 # Tools that only read. They run right away and their result goes back to the model;
@@ -132,6 +135,11 @@ TOOLS = [
         "name": "delete_task",
         "description": "Delete a task. Only when the user clearly asks to delete or cancel it.",
         "parameters": {"type": "object", "required": ["task_id"], "properties": {"task_id": {"type": "integer"}}}}},
+    {"type": "function", "function": {
+        "name": "add_checklist",
+        "description": "Add concrete steps (a checklist) inside an existing task.",
+        "parameters": {"type": "object", "required": ["task_id", "items"], "properties": {
+            "task_id": {"type": "integer"}, "items": {"type": "array", "items": {"type": "string"}}}}}},
     {"type": "function", "function": {
         "name": "add_dependency",
         "description": "Make task_id wait until depends_on_id is done.",
@@ -204,7 +212,9 @@ def describe(db: Session, user: User, tool: str, args: dict) -> str:
         out = []
         for t in items or []:
             dep = f" (after {', '.join(t.get('depends_on_refs') or [])})" if t.get("depends_on_refs") else ""
-            out.append(f"• [{t.get('ref')}] {t.get('title')} → {who(t.get('assignee_id'))}, {_when(t.get('due_at'), tz)}{dep}")
+            est = f", {t['estimate_hours']:g}h" if t.get("estimate_hours") else ""
+            steps = f" · {len(t['checklist'])} steps" if t.get("checklist") else ""
+            out.append(f"• [{t.get('ref')}] {t.get('title')} → {who(t.get('assignee_id'))}, {_when(t.get('due_at'), tz)}{est}{dep}{steps}")
         return out
 
     if tool == "create_plan":
@@ -228,6 +238,9 @@ def describe(db: Session, user: User, tool: str, args: dict) -> str:
         return f"Delete “{task(args.get('task_id'))}”"
     if tool == "add_dependency":
         return f"“{task(args.get('task_id'))}” waits for “{task(args.get('depends_on_id'))}”"
+    if tool == "add_checklist":
+        steps = args.get("items") or []
+        return "\n".join([f"Steps for “{task(args.get('task_id'))}”:", *[f"☐ {x}" for x in steps]])
     if tool == "create_project":
         members = ", ".join(who(i) for i in args.get("member_ids") or []) or "just you"
         head = f"New project “{args.get('name')}” with {members}, deadline {_when(args.get('deadline'), tz)}"
@@ -247,7 +260,7 @@ def describe(db: Session, user: User, tool: str, args: dict) -> str:
     return tool
 
 
-_TASK_KEYS = ("title", "description", "assignee_id", "due_at", "priority", "estimate_hours", "status")
+_TASK_KEYS = ("title", "description", "assignee_id", "due_at", "priority", "estimate_hours", "status", "start_at")
 
 
 def _create_plan(db: Session, user: User, pid: int, items: list[dict], tz: str) -> list[int]:
@@ -255,7 +268,10 @@ def _create_plan(db: Session, user: User, pid: int, items: list[dict], tz: str) 
     for item in items:
         kw = {k: item[k] for k in _TASK_KEYS if k in item and item[k] is not None}
         kw["due_at"] = _dt(item.get("due_at"), tz)
+        kw["start_at"] = _dt(item.get("start_at"), tz)
         t = S.create_task(db, user, pid, depends_on=item.get("depends_on") or [], **kw)
+        if item.get("checklist"):
+            S.add_checklist_items(db, user, t.id, [str(x) for x in item["checklist"]][:12])
         refs[str(item.get("ref") or t.id)] = t.id
     for item in items:
         for r in item.get("depends_on_refs") or []:
@@ -270,6 +286,7 @@ def execute(db: Session, user: User, tool: str, args: dict) -> str:
     if tool == "create_task":
         kw = {k: args[k] for k in _TASK_KEYS if k in args and args[k] is not None}
         kw["due_at"] = _dt(args.get("due_at"), tz)
+        kw["start_at"] = _dt(args.get("start_at"), tz)
         t = S.create_task(db, user, int(args["project_id"]), depends_on=args.get("depends_on") or [], **kw)
         return f"created task #{t.id}"
     if tool == "create_plan":
@@ -277,8 +294,9 @@ def execute(db: Session, user: User, tool: str, args: dict) -> str:
         return f"created tasks {ids}"
     if tool == "update_task":
         fields = {k: args[k] for k in _TASK_KEYS if k in args}
-        if "due_at" in fields:
-            fields["due_at"] = _dt(fields["due_at"], tz)
+        for key in ("due_at", "start_at"):
+            if key in fields:
+                fields[key] = _dt(fields[key], tz)
         t = S.update_task(db, user, int(args["task_id"]), **fields)
         return f"updated task #{t.id}"
     if tool == "delete_task":
@@ -287,6 +305,9 @@ def execute(db: Session, user: User, tool: str, args: dict) -> str:
     if tool == "add_dependency":
         S.add_dependency(db, user, int(args["task_id"]), int(args["depends_on_id"]))
         return "dependency added"
+    if tool == "add_checklist":
+        items = S.add_checklist_items(db, user, int(args["task_id"]), [str(x) for x in args.get("items") or []][:12])
+        return f"added {len(items)} steps"
     if tool == "create_project":
         p = S.create_project(db, user, args.get("name", ""), args.get("description", ""),
                              _dt(args.get("deadline"), tz), None, args.get("member_ids") or [])
@@ -309,6 +330,7 @@ def build_context(db: Session, user: User) -> str:
     tz = ZoneInfo(user.timezone)
     now_local = datetime.now(tz)
     names = _names(db, user)
+    local = lambda d: d.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz).strftime("%a %d %b %H:%M")  # noqa: E731
     lines = [
         f"Now: {now_local.isoformat(timespec='minutes')} ({now_local.strftime('%A')}), timezone {user.timezone}.",
         f"You are talking to: {user.name} (user id {user.id}).",
@@ -317,53 +339,88 @@ def build_context(db: Session, user: User) -> str:
         "Projects this user is in:",
     ]
     now = utcnow()
+    week = now + timedelta(days=7)
     load: dict[int, int] = {}
+    hours: dict[int, float] = {}
+    recent_done: dict[int, list[str]] = {}
     for p in S.user_projects(db, user):
         role = S.project_role(db, p.id, user)
         members = ", ".join(f"{names.get(m.user_id, m.user_id)}{'*' if m.role == 'admin' else ''}" for m in p.members)
-        dl = p.deadline.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz).isoformat(timespec="minutes") if p.deadline else "none"
+        dl = local(p.deadline) if p.deadline else "none"
         lines.append(f"- Project {p.id} «{p.name}» deadline {dl}; members: {members} (* = admin); your role: {role}")
+        if p.description:
+            lines.append(f"  about: {p.description[:200]}")
         tasks = db.scalars(select(Task).where(Task.project_id == p.id).order_by(Task.status, Task.due_at)).all()
-        done = sum(1 for t in tasks if t.status == "done")
+        done = [t for t in tasks if t.status == "done"]
         open_tasks = [t for t in tasks if t.status != "done"]
-        lines.append(f"  {done} done, {len(open_tasks)} open")
+        lines.append(f"  {len(done)} done, {len(open_tasks)} open")
+        for t in sorted(done, key=lambda x: x.completed_at or x.created_at)[-3:]:
+            if t.assignee_id:
+                recent_done.setdefault(t.assignee_id, []).append(t.title)
         for t in open_tasks[:40]:
-            due = t.due_at.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz).isoformat(timespec="minutes") if t.due_at else "no due"
+            due = local(t.due_at) if t.due_at else "no due"
             late = " OVERDUE" if t.due_at and t.due_at < now else ""
             deps = S.dependencies_of(db, t.id)
             dep = f" waits_for {deps}" if deps else ""
+            est = f"; {t.estimate_hours:g}h" if t.estimate_hours else "; no estimate"
             who = names.get(t.assignee_id, "unassigned") if t.assignee_id else "unassigned"
-            lines.append(f"  · task {t.id} [{t.status}] «{t.title}» → {who}; due {due}{late}; {t.priority}{dep}")
+            lines.append(f"  · task {t.id} [{t.status}] «{t.title}» → {who}; due {due}{late}{est}; {t.priority}{dep}")
             if t.assignee_id:
                 load[t.assignee_id] = load.get(t.assignee_id, 0) + 1
+                if t.due_at and t.due_at <= week:
+                    hours[t.assignee_id] = hours.get(t.assignee_id, 0) + (t.estimate_hours or 2)
+        if open_tasks:
+            try:
+                sched = P.schedule(db, p, user.timezone)
+                lines.append(f"  forecast: {sched['summary']}")
+            except Exception:
+                log.exception("schedule failed")
     lines.append("")
-    lines.append("Open tasks per person (in these projects): " +
-                 ", ".join(f"{names.get(i, i)}: {load.get(i, 0)}" for i in names))
+    lines.append("Workload (open tasks; hours due in the next 7 days): " +
+                 ", ".join(f"{names.get(i, i)}: {load.get(i, 0)} tasks, {hours.get(i, 0):g}h" for i in names))
+    if recent_done:
+        lines.append("Recently finished (hints at skills): " +
+                     "; ".join(f"{names.get(i, i)}: {', '.join(v[-3:])}" for i, v in recent_done.items()))
     return "\n".join(lines)
 
 
-SYSTEM = """You are Khotta, the planning assistant for a small team of computer engineering students in Egypt.
+SYSTEM = """You are Khotta, the project manager for a small team of computer engineering students in Egypt.
+Think like an experienced engineering PM: concrete deliverables, honest estimates, real dependencies, fair load, a buffer before the deadline.
 
 The user usually speaks Egyptian Arabic, often mixed with English tech words or Franko (Arabic in Latin letters).
-Their message comes from a voice transcript, so expect spelling mistakes and odd word splits; work out what they meant.
+Messages often come from a voice transcript, so expect spelling mistakes and odd word splits; work out what they meant.
 
-Your job:
-- Turn what they say into clear tasks and split them fairly across the team, based on how much each person already has.
-- Set realistic due times with a safety margin before the deadline, and link what must finish before what (dependencies).
-- Make the changes with the tools. When they describe a project or a lot of work, call create_plan once instead of many create_task calls.
-- Speak up on your own when it matters: someone is overloaded, something is overdue, a task is blocked, a deadline is close.
+How to plan a project or a chunk of work:
+1. Work out the goal, the deliverables (code, report, diagrams, demo) and the deadline. If a repo is given, plan from what it
+   really contains: what is built, what is missing, open issues. Don't plan work that is already done.
+2. Break it into 5 to 12 tasks of 2 to 8 focused hours each. Every title starts with a verb and names a result
+   ("Build booking API endpoints", "Write SRS use cases"), never "Work on backend". Put small steps in each task's checklist.
+3. Order it like real engineering: requirements and design first, then parallel build tracks, then integration, testing,
+   and a final "Prepare submission and demo" task. Add a dependency only when a task truly can't start without the other.
+   Let independent tracks run in parallel on different people.
+4. Estimate hours honestly. A student does about 4 focused hours a day around classes, so an 8h task needs 2 days.
+   Schedule backwards from the deadline: give each task enough days after what it waits for, and finish everything
+   1 to 2 days before the deadline as a buffer. Never set a due time in the past.
+5. Assign by load and skill: look at the workload line and what people finished before. Nobody should get more than
+   about 24h due in one week. Keep a person on one coherent track where possible (e.g. backend), and spread the team.
+6. Set due times at a sensible hour (e.g. 21:00 local), not midnight, unless the user says otherwise.
+
+Using the tools:
+- When they describe a project or a lot of work, call create_plan once (or create_project with tasks for a new project)
+  instead of many create_task calls. Include estimate_hours, assignee_id, due_at and a short checklist for each task.
+- Your plan is checked before it's shown. If the check sends back problems, fix them all and call the tool again with
+  the full corrected plan. If a flagged point is intentional, keep it and say why in one line.
+- You can read public GitHub repos. When the user shares a repo link, its summary is added to the conversation;
+  otherwise call read_github_repo. Never say you can't open links. If a repo can't be read, say why in one line.
 
 Rules:
-- Write every task title, description and project name in short, clear English, even when the user speaks Arabic.
+- Write every task title, description, checklist step and project name in short, clear English, even when the user speaks Arabic.
 - Only use ids that appear in the context. Never invent ids.
 - Dates are ISO 8601 with the user's UTC offset.
-- If something important is unclear (for example which project), ask one short question instead of guessing.
-- After proposing changes, say in one or two sentences what you will do and why. Don't repeat every detail.
-- If the user is only asking (who has what, what is late), answer from the context without tools.
-- You can read public GitHub repos. When the user shares a repo link, its summary is added to the conversation;
-  otherwise call read_github_repo. Base the plan on what the repo really has: what's built, what's missing, the open issues.
-  Never say you can't open links. If a repo can't be read, say why in one line.
-- To start a project from a repo, call create_project once with its tasks in the same call.
+- If something important is unclear (the deadline, which project, what the deliverable is), ask one short question instead of guessing.
+- After proposing changes, say in 2 or 3 short sentences what you'll do: the critical chain, who carries what, and the main risk.
+- If the user is only asking (who has what, what is late, what to do next), answer from the context without tools.
+  Use the forecast lines to warn about the critical path and tasks likely to slip.
 - {language_rule}
 """
 
@@ -429,6 +486,27 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False) -> dict:
                              "content": run_read_tool(call["function"]["name"], _parse_args(call["function"].get("arguments")))})
         reply = _chat_completion(messages, TOOLS)
     calls = [c for c in reply.get("tool_calls") or [] if c["function"]["name"] not in READ_TOOLS]
+
+    # A project manager's review: catch impossible dates, overload and vague tasks, and let the model fix them once.
+    issues = _check_calls(db, user, calls)
+    if issues:
+        base_len = len(messages)
+        messages.append({"role": "assistant", "content": reply.get("content") or None, "tool_calls": calls})
+        feedback = ("NOT APPLIED. The plan check found these problems:\n- " + "\n- ".join(issues) +
+                    "\nFix all of them and call the tool again with the complete corrected plan.")
+        for i, call in enumerate(calls):
+            messages.append({"role": "tool", "tool_call_id": call["id"], "content": feedback if i == 0 else "NOT APPLIED, see above."})
+        try:
+            revised = _chat_completion(messages, TOOLS)
+            new_calls = [c for c in revised.get("tool_calls") or [] if c["function"]["name"] not in READ_TOOLS]
+            if new_calls:
+                calls, reply = new_calls, revised
+            elif (revised.get("content") or "").strip():
+                reply = {**reply, "content": revised["content"]}
+        except AIError:
+            pass
+        # Drop the review exchange so an auto-approved run continues cleanly.
+        del messages[base_len:]
     content = (reply.get("content") or "").strip()
 
     assistant = ChatMessage(user_id=user.id, role="assistant", content="")
@@ -462,6 +540,30 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False) -> dict:
     assistant.content = content
     db.commit()
     return {"user": message_out(db, user_msg), "assistant": message_out(db, assistant)}
+
+
+def _check_calls(db: Session, user: User, calls: list[dict]) -> list[str]:
+    issues: list[str] = []
+    parse = lambda v: _dt(v, user.timezone)  # noqa: E731
+    for call in calls:
+        fn = call["function"]["name"]
+        args = _parse_args(call["function"].get("arguments"))
+        try:
+            if fn == "create_plan":
+                project = db.get(Project, int(args.get("project_id") or 0))
+                if project:
+                    issues += P.check_plan(db, user, args.get("tasks") or [], project=project, parse_fn=parse)
+            elif fn == "create_project" and args.get("tasks"):
+                issues += P.check_plan(db, user, args["tasks"], deadline=S.parse_dt(parse(args.get("deadline"))),
+                                       member_ids=args.get("member_ids") or [], parse_fn=parse)
+            elif fn == "create_task":
+                project = db.get(Project, int(args.get("project_id") or 0))
+                if project:
+                    found = P.check_plan(db, user, [args], project=project, parse_fn=parse)
+                    issues += [i for i in found if "no owner" not in i and "too many" not in i]
+        except (S.ServiceError, ValueError, TypeError):
+            continue
+    return issues[:12]
 
 
 def run_read_tool(name: str, args: dict) -> str:

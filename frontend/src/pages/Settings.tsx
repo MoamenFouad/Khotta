@@ -91,7 +91,55 @@ export default function Settings() {
         <p className="footnote">You get notified when a task is assigned to you, a day and two hours before it’s due, when it’s overdue, and when a task you were waiting on is done.</p>
       </section>
 
+      <ClaudeConnector />
+
       <div className="list"><button className="row danger" onClick={signOut}>Sign Out</button></div>
     </main>
+  )
+}
+
+
+function ClaudeConnector() {
+  const { toast } = useApp()
+  const [connected, setConnected] = useState(false)
+  const [url, setUrl] = useState('')
+  useEffect(() => { api<{ connected: boolean }>('/api/connector').then((r) => setConnected(r.connected)).catch(() => {}) }, [])
+
+  async function make() {
+    if (connected && !confirm('Make a new link? The old link stops working, so you’ll need to update it in Claude.')) return
+    try { const r = await api<{ url: string }>('/api/connector', { method: 'POST' }); setUrl(r.url); setConnected(true) } catch (e) { toast((e as Error).message) }
+  }
+  async function copy() {
+    try { await navigator.clipboard.writeText(url); toast('Link copied') } catch { toast('Press and hold the link to copy it') }
+  }
+  async function revoke() {
+    if (!confirm('Disconnect Claude? The link stops working right away.')) return
+    try { await api('/api/connector', { method: 'DELETE' }); setConnected(false); setUrl(''); toast('Disconnected') } catch (e) { toast((e as Error).message) }
+  }
+
+  return (
+    <section className="section" style={{ gap: 6 }}>
+      <h3 className="group-header">Claude</h3>
+      <div className="list icons">
+        <div className="row">
+          <span className="row-icon" style={{ background: '#D97757' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="#fff" aria-hidden="true"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2Z" /></svg></span>
+          <span className="grow">Claude connector</span>
+          <span className="value">{connected ? 'Link made' : 'Off'}</span>
+        </div>
+        {url && (
+          <button className="row" onClick={copy} style={{ alignItems: 'flex-start' }}>
+            <span className="grow" style={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 13, wordBreak: 'break-all', textAlign: 'left', userSelect: 'all' }}>{url}</span>
+            <span className="text-btn" style={{ fontSize: 15, minHeight: 0, padding: 0 }}>Copy</span>
+          </button>
+        )}
+        <button className="row link" onClick={make}>{connected ? 'Make a New Link' : 'Make a Connector Link'}</button>
+        {connected && <button className="row danger" onClick={revoke}>Disconnect Claude</button>}
+      </div>
+      <p className="footnote">
+        {url
+          ? 'Copy this link now; it’s shown only once. In Claude, open Settings, then Connectors, tap Add custom connector, and paste it. Claude can then read and edit your projects as you, and asks before each change. Keep the link private.'
+          : 'Lets Claude read your projects and plan or edit tasks for you, from the Claude app.'}
+      </p>
+    </section>
   )
 }

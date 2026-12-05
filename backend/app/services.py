@@ -6,16 +6,18 @@ behave the same whether you tap a button or say it out loud.
 
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .models import (
     PRIORITIES,
     TASK_STATUSES,
     Activity,
+    ChecklistItem,
     Project,
     ProjectMember,
     Task,
+    TaskComment,
     TaskDependency,
     User,
     WorkspaceMember,
@@ -141,6 +143,7 @@ def is_blocked(db: Session, task: Task) -> bool:
 
 def task_out(db: Session, t: Task) -> dict:
     deps = dependencies_of(db, t.id)
+    checks = db.scalars(select(ChecklistItem.done).where(ChecklistItem.task_id == t.id)).all()
     return {
         "id": t.id,
         "project_id": t.project_id,
@@ -151,12 +154,16 @@ def task_out(db: Session, t: Task) -> dict:
         "assignee_id": t.assignee_id,
         "due_at": iso(t.due_at),
         "estimate_hours": t.estimate_hours,
+        "start_at": iso(t.start_at),
         "position": t.position,
         "created_by": t.created_by,
         "depends_on": deps,
         "blocked": is_blocked(db, t) if deps else False,
         "created_at": iso(t.created_at),
         "completed_at": iso(t.completed_at),
+        "checklist_total": len(checks),
+        "checklist_done": sum(1 for c in checks if c),
+        "comment_count": db.scalar(select(func.count()).select_from(TaskComment).where(TaskComment.task_id == t.id)) or 0,
     }
 
 
@@ -277,7 +284,7 @@ def _notify_assigned(db: Session, actor: User, task: Task):
 def create_task(db: Session, user: User, project_id: int, title: str, description: str = "",
                 assignee_id: int | None = None, due_at=None, priority: str = "medium",
                 status: str = "todo", estimate_hours: float | None = None,
-                depends_on: list[int] | None = None) -> Task:
+                depends_on: list[int] | None = None, start_at=None) -> Task:
     get_project(db, project_id, user)
     title = (title or "").strip()
     if not title:
@@ -290,7 +297,7 @@ def create_task(db: Session, user: User, project_id: int, title: str, descriptio
     last = db.scalar(select(Task.position).where(Task.project_id == project_id, Task.status == status)
                      .order_by(Task.position.desc()).limit(1)) or 0
     t = Task(project_id=project_id, title=title, description=description or "", assignee_id=assignee_id,
-             due_at=parse_dt(due_at), priority=priority, status=status, estimate_hours=estimate_hours,
+             due_at=parse_dt(due_at), start_at=parse_dt(start_at), priority=priority, status=status, estimate_hours=estimate_hours,
              position=last + 1, created_by=user.id, completed_at=utcnow() if status == "done" else None)
     db.add(t)
     db.flush()
@@ -323,6 +330,8 @@ def update_task(db: Session, user: User, task_id: int, **fields) -> Task:
         t.due_at = parse_dt(fields["due_at"])
     if "estimate_hours" in fields:
         t.estimate_hours = fields["estimate_hours"]
+    if "start_at" in fields:
+        t.start_at = parse_dt(fields["start_at"])
     if fields.get("position") is not None:
         t.position = float(fields["position"])
     if fields.get("status") is not None:
@@ -408,3 +417,99 @@ def remove_dependency(db: Session, user: User, task_id: int, depends_on_id: int)
     dep = db.get(TaskDependency, (task_id, depends_on_id))
     if dep:
         db.delete(dep)
+
+
+# ---------- checklist ----------
+
+def checklist_out(c: ChecklistItem) -> dict:
+    return {"id": c.id, "text": c.text, "done": c.done, "position": c.position}
+
+
+def checklist(db: Session, user: User, task_id: int) -> list[ChecklistItem]:
+    get_task(db, task_id, user)
+    return list(db.scalars(select(ChecklistItem).where(ChecklistItem.task_id == task_id)
+                           .order_by(ChecklistItem.position, ChecklistItem.id)))
+
+
+def add_checklist_items(db: Session, user: User, task_id: int, texts: list[str]) -> list[ChecklistItem]:
+    get_task(db, task_id, user)
+    last = db.scalar(select(func.max(ChecklistItem.position)).where(ChecklistItem.task_id == task_id)) or 0
+    out = []
+    for text in texts:
+        text = (text or "").strip()[:240]
+        if text:
+            last += 1
+            item = ChecklistItem(task_id=task_id, text=text, position=last)
+            db.add(item)
+            out.append(item)
+    if not out:
+        raise ServiceError(400, "Write the step first")
+    db.flush()
+    return out
+
+
+def _check_item(db: Session, user: User, item_id: int) -> ChecklistItem:
+    item = db.get(ChecklistItem, item_id)
+    if not item:
+        raise ServiceError(404, "Step not found")
+    get_task(db, item.task_id, user)
+    return item
+
+
+def update_checklist_item(db: Session, user: User, item_id: int, text: str | None = None, done: bool | None = None) -> ChecklistItem:
+    item = _check_item(db, user, item_id)
+    if text is not None:
+        if not text.strip():
+            raise ServiceError(400, "A step needs text")
+        item.text = text.strip()[:240]
+    if done is not None:
+        item.done = bool(done)
+    return item
+
+
+def delete_checklist_item(db: Session, user: User, item_id: int) -> None:
+    db.delete(_check_item(db, user, item_id))
+
+
+# ---------- comments ----------
+
+def comment_out(c: TaskComment) -> dict:
+    return {"id": c.id, "task_id": c.task_id, "user_id": c.user_id, "body": c.body, "created_at": iso(c.created_at)}
+
+
+def comments(db: Session, user: User, task_id: int) -> list[TaskComment]:
+    get_task(db, task_id, user)
+    return list(db.scalars(select(TaskComment).where(TaskComment.task_id == task_id).order_by(TaskComment.id)))
+
+
+def add_comment(db: Session, user: User, task_id: int, body: str) -> TaskComment:
+    t = get_task(db, task_id, user)
+    body = (body or "").strip()
+    if not body:
+        raise ServiceError(400, "Write something first")
+    c = TaskComment(task_id=task_id, user_id=user.id, body=body[:4000])
+    db.add(c)
+    db.flush()
+    # Tell the people who care: assignee, creator, anyone @mentioned, and earlier commenters.
+    members = {u.id: u for u in workspace_users(db, workspace_id_for(db, user)) if u.id in project_member_ids(db, t.project_id)}
+    lowered = body.lower()
+    mentioned = {uid for uid, u in members.items() if f"@{u.name.split()[0].lower()}" in lowered}
+    earlier = set(db.scalars(select(TaskComment.user_id).where(TaskComment.task_id == task_id)))
+    to = ({t.assignee_id, t.created_by} | mentioned | earlier) - {None, user.id}
+    for uid in to:
+        if uid in members:
+            title = "You were mentioned" if uid in mentioned else "New comment"
+            notify(db, uid, "task_comment", title, f"{user.name} on “{t.title}”: {body[:120]}",
+                   f"/projects/{t.project_id}?task={t.id}")
+    log_activity(db, t.project_id, user, "task_commented", body[:80], t.id)
+    return c
+
+
+def delete_comment(db: Session, user: User, comment_id: int) -> None:
+    c = db.get(TaskComment, comment_id)
+    if not c:
+        raise ServiceError(404, "Comment not found")
+    t = get_task(db, c.task_id, user)
+    if c.user_id != user.id and project_role(db, t.project_id, user) != "admin":
+        raise ServiceError(403, "You can only delete your own comments")
+    db.delete(c)

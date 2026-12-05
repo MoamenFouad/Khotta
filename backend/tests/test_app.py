@@ -111,8 +111,12 @@ def test_scheduler_reminders_are_sent_once(c, team):
 
 
 def _fake_llm(responses):
-    it = iter(responses)
-    return lambda messages, tools: next(it)
+    """Answers in order, then keeps repeating the last answer (e.g. when the plan check asks for a fix)."""
+    queue = list(responses)
+
+    def llm(messages, tools):
+        return queue.pop(0) if len(queue) > 1 else queue[0]
+    return llm
 
 
 def test_ai_proposes_then_user_approves(c, team, monkeypatch):
@@ -280,3 +284,121 @@ def test_github_link_parsing():
     assert github.find_repos("see https://github.com/NourAtef112/Hotel-Booking-System/tree/main/src") == [("NourAtef112", "Hotel-Booking-System")]
     assert github.parse_repo("git@github.com:a-b/c.d.git") == ("a-b", "c.d")
     assert github.parse_repo("owner/repo") == ("owner", "repo")
+
+
+def test_plan_check_sends_problems_back_once(c, team, monkeypatch):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "OS lab", "member_ids": [ya["id"], no["id"]]}).json()["id"]
+    soon = (utcnow() + timedelta(days=3)).strftime("%Y-%m-%dT21:00:00+02:00")
+    later = (utcnow() + timedelta(days=6)).strftime("%Y-%m-%dT21:00:00+02:00")
+    import json as _j
+    bad = {"project_id": pid, "tasks": [
+        {"ref": "t1", "title": "Work on stuff", "due_at": later, "assignee_id": ya["id"]},
+        {"ref": "t2", "title": "Write the report", "due_at": soon, "depends_on_refs": ["t1"], "assignee_id": no["id"], "estimate_hours": 4},
+    ]}
+    good = {"project_id": pid, "tasks": [
+        {"ref": "t1", "title": "Build page table walker", "due_at": soon, "assignee_id": ya["id"], "estimate_hours": 6,
+         "checklist": ["Read xv6 vm.c", "Implement walk", "Test with usertests"]},
+        {"ref": "t2", "title": "Write the lab report", "due_at": later, "depends_on_refs": ["t1"], "assignee_id": no["id"], "estimate_hours": 4},
+    ]}
+    seen = []
+
+    def llm(messages, tools):
+        seen.append(list(messages))
+        args = bad if len(seen) == 1 else good
+        return {"content": "Plan", "tool_calls": [{"id": f"c{len(seen)}", "type": "function",
+                                                  "function": {"name": "create_plan", "arguments": _j.dumps(args)}}]}
+    monkeypatch.setattr(ai, "_chat_completion", llm)
+    r = c.post("/api/ai/chat", headers=H(mo["token"]), json={"text": "plan the OS lab"})
+    assert r.status_code == 200, r.text
+    assert len(seen) == 2
+    feedback = seen[1][-1]["content"]
+    assert "vague" in feedback and "no hour estimate" in feedback and "due before" in feedback
+    act = r.json()["assistant"]["actions"][0]
+    assert "Build page table walker" in act["summary"] and "3 steps" in act["summary"]
+    c.post(f"/api/ai/actions/{act['id']}/approve", headers=H(mo["token"]))
+    tasks = {t["title"]: t for t in c.get(f"/api/projects/{pid}", headers=H(mo["token"])).json()["tasks"]}
+    walker = tasks["Build page table walker"]
+    assert walker["checklist_total"] == 3 and walker["checklist_done"] == 0
+
+
+def test_timeline_and_critical_path(c, team):
+    mo, ya = team["Mo"], team["Yassin"]
+    deadline = (utcnow() + timedelta(days=10)).isoformat() + "Z"
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Timeline", "member_ids": [ya["id"]], "deadline": deadline}).json()["id"]
+    mk = lambda title, days, est, deps=(): c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]), json={  # noqa: E731
+        "title": title, "due_at": (utcnow() + timedelta(days=days)).isoformat() + "Z", "estimate_hours": est,
+        "assignee_id": ya["id"], "depends_on": list(deps)}).json()["id"]
+    erd = mk("ERD", 2, 4)
+    api_ = mk("Booking API", 5, 8, [erd])
+    tests = mk("Unit tests", 7, 4, [api_])
+    mk("Login UI", 3, 4)
+    tl = c.get(f"/api/projects/{pid}/timeline", headers=H(mo["token"])).json()
+    assert tl["critical_path"] == [erd, api_, tests]
+    assert "ERD → Booking API → Unit tests" in tl["summary"]
+    assert tl["slack_hours"] > 0
+    assert {t["id"]: t["critical"] for t in tl["tasks"]}[erd] is True
+
+
+def test_checklist_and_comments(c, team):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Talk", "member_ids": [ya["id"], no["id"]]}).json()["id"]
+    tid = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]), json={"title": "Schema", "assignee_id": ya["id"]}).json()["id"]
+    items = c.post(f"/api/tasks/{tid}/checklist", headers=H(ya["token"]), json={"texts": ["Users table", "Rooms table"]}).json()
+    assert [i["text"] for i in items] == ["Users table", "Rooms table"]
+    c.patch(f"/api/checklist/{items[0]['id']}", headers=H(ya["token"]), json={"done": True})
+    t = [x for x in c.get(f"/api/projects/{pid}", headers=H(mo["token"])).json()["tasks"] if x["id"] == tid][0]
+    assert (t["checklist_done"], t["checklist_total"]) == (1, 2)
+
+    r = c.post(f"/api/tasks/{tid}/comments", headers=H(mo["token"]), json={"body": "@Nour can you check the FK names?"})
+    assert r.status_code == 200
+    titles_ya = [n["title"] for n in c.get("/api/notifications", headers=H(ya["token"])).json()["items"]]
+    titles_no = [n["title"] for n in c.get("/api/notifications", headers=H(no["token"])).json()["items"]]
+    assert "New comment" in titles_ya and "You were mentioned" in titles_no
+    # Only the author or an admin can delete
+    assert c.delete(f"/api/comments/{r.json()['id']}", headers=H(no["token"])).status_code == 403
+    assert c.delete(f"/api/comments/{r.json()['id']}", headers=H(mo["token"])).status_code == 200
+
+
+def test_claude_connector(c, team):
+    mo, ya = team["Mo"], team["Yassin"]
+    assert c.post("/mcp/not-a-real-token-at-all-xxxxx", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 401
+    url = c.post("/api/connector", headers=H(mo["token"])).json()["url"]
+    path = url[url.index("/mcp/"):]
+    rpc = lambda method, params=None, id_=1: c.post(path, json={"jsonrpc": "2.0", "id": id_, "method": method, "params": params or {}}).json()  # noqa: E731
+
+    init = rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "claude", "version": "1"}})
+    assert init["result"]["protocolVersion"] == "2025-06-18" and init["result"]["serverInfo"]["name"] == "khotta"
+    assert c.post(path, json={"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202
+    names = {t["name"] for t in rpc("tools/list")["result"]["tools"]}
+    assert {"get_overview", "create_plan", "update_task", "add_comment"} <= names
+
+    overview = rpc("tools/call", {"name": "get_overview", "arguments": {}})["result"]
+    assert "Team:" in overview["content"][0]["text"] and not overview["isError"]
+
+    soon = (utcnow() + timedelta(days=2)).strftime("%Y-%m-%dT21:00:00+02:00")
+    later = (utcnow() + timedelta(days=5)).strftime("%Y-%m-%dT21:00:00+02:00")
+    deadline = (utcnow() + timedelta(days=8)).strftime("%Y-%m-%dT21:00:00+02:00")
+    # A sloppy plan is sent back with the PM check
+    bad = rpc("tools/call", {"name": "create_project", "arguments": {"name": "Compilers", "member_ids": [ya["id"]], "tasks": [
+        {"ref": "a", "title": "Do stuff"}]}})["result"]
+    assert bad["isError"] and "vague" in bad["content"][0]["text"]
+    good = rpc("tools/call", {"name": "create_project", "arguments": {"name": "Compilers", "deadline": deadline, "member_ids": [ya["id"]], "tasks": [
+        {"ref": "a", "title": "Write the lexer", "assignee_id": ya["id"], "due_at": soon, "estimate_hours": 4},
+        {"ref": "b", "title": "Write the parser", "assignee_id": mo["id"], "due_at": later, "estimate_hours": 6, "depends_on_refs": ["a"]}]}})["result"]
+    assert not good["isError"], good
+    pid = [p for p in c.get("/api/projects", headers=H(mo["token"])).json() if p["name"] == "Compilers"][0]["id"]
+    tl = rpc("tools/call", {"name": "get_timeline", "arguments": {"project_id": pid}})["result"]
+    assert "Write the lexer → Write the parser" in tl["content"][0]["text"]
+
+    # Permissions still apply: a stranger's task id fails cleanly
+    err = rpc("tools/call", {"name": "update_task", "arguments": {"task_id": 999999, "title": "x"}})["result"]
+    assert err["isError"]
+    # A new link replaces the old one
+    c.post("/api/connector", headers=H(mo["token"]))
+    assert c.post(path, json={"jsonrpc": "2.0", "id": 9, "method": "ping"}).status_code == 401
+
+
+def test_discovery_paths_are_not_the_app_page(c):
+    assert c.get("/.well-known/oauth-protected-resource").status_code == 404
+    assert c.get("/.well-known/oauth-authorization-server").status_code == 404
