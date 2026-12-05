@@ -10,6 +10,9 @@ deadlines and dependencies, then reminds everyone with push notifications.
   transcribes it, an LLM with tool calling plans it: creates projects, splits work into
   tasks, balances load across the team, sets deadlines with a safety margin, links
   dependencies. Typing is there as a fallback.
+- **Plans from GitHub repos.** Paste a public repo link and the assistant reads its README,
+  file tree and open issues, then proposes a project with tasks based on what's built and
+  what's missing. Add `GITHUB_TOKEN` (optional) to go past GitHub's 60 reads an hour.
 - **Approve or auto-run.** By default every change the assistant proposes waits for your
   approval card. Settings has a switch to let it act right away.
 - **Pipeline per project.** Backlog → To do → In progress → Review → Done, with

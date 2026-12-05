@@ -13,6 +13,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import github as GH
 from . import services as S
 from .config import get_settings
 from .models import ChatMessage, PendingAction, Project, Task, User, utcnow
@@ -84,7 +85,24 @@ _task_fields = {
     "estimate_hours": {"type": ["number", "null"]},
 }
 
+_plan_item = {"type": "object", "required": ["ref", "title"], "properties": {
+    "ref": {"type": "string"},
+    **_task_fields,
+    "depends_on_refs": {"type": "array", "items": {"type": "string"}},
+    "depends_on": {"type": "array", "items": {"type": "integer"}, "description": "ids of existing tasks"},
+}}
+
+# Tools that only read. They run right away and their result goes back to the model;
+# they never become approval cards.
+READ_TOOLS = {"read_github_repo"}
+
 TOOLS = [
+    {"type": "function", "function": {
+        "name": "read_github_repo",
+        "description": "Read a public GitHub repository: description, languages, file tree, README and open issues. "
+                       "Use it when the user mentions a repo you haven't been given yet.",
+        "parameters": {"type": "object", "required": ["repo"], "properties": {
+            "repo": {"type": "string", "description": "a github.com link or owner/repo"}}}}},
     {"type": "function", "function": {
         "name": "create_task",
         "description": "Create one task in a project.",
@@ -100,12 +118,7 @@ TOOLS = [
                        "Use this when breaking work down. Give each task a short ref like 't1' and use refs in depends_on_refs.",
         "parameters": {"type": "object", "required": ["project_id", "tasks"], "properties": {
             "project_id": {"type": "integer"},
-            "tasks": {"type": "array", "items": {"type": "object", "required": ["ref", "title"], "properties": {
-                "ref": {"type": "string"},
-                **_task_fields,
-                "depends_on_refs": {"type": "array", "items": {"type": "string"}},
-                "depends_on": {"type": "array", "items": {"type": "integer"}, "description": "ids of existing tasks"},
-            }}},
+            "tasks": {"type": "array", "items": _plan_item},
         }}}},
     {"type": "function", "function": {
         "name": "update_task",
@@ -132,6 +145,9 @@ TOOLS = [
             "description": {"type": "string"},
             "deadline": {"type": ["string", "null"], "description": "ISO 8601 with offset"},
             "member_ids": {"type": "array", "items": {"type": "integer"}},
+            "tasks": {"type": "array", "description": "Optional first plan for the new project, same shape as create_plan tasks. "
+                      "Use this to create a project and its tasks in one step.",
+                      "items": _plan_item},
         }}}},
     {"type": "function", "function": {
         "name": "update_project",
@@ -184,13 +200,17 @@ def describe(db: Session, user: User, tool: str, args: dict) -> str:
     tz = user.timezone
     if tool == "create_task":
         return f"New task in {proj(args.get('project_id'))}: “{args.get('title')}” → {who(args.get('assignee_id'))}, {_when(args.get('due_at'), tz)}"
+    def plan_lines(items):
+        out = []
+        for t in items or []:
+            dep = f" (after {', '.join(t.get('depends_on_refs') or [])})" if t.get("depends_on_refs") else ""
+            out.append(f"• [{t.get('ref')}] {t.get('title')} → {who(t.get('assignee_id'))}, {_when(t.get('due_at'), tz)}{dep}")
+        return out
+
     if tool == "create_plan":
         n = len(args.get("tasks", []))
-        lines = [f"Plan for {proj(args.get('project_id'))} ({n} task{'s' if n != 1 else ''}):"]
-        for t in args.get("tasks", []):
-            dep = f" (after {', '.join(t.get('depends_on_refs') or [])})" if t.get("depends_on_refs") else ""
-            lines.append(f"• [{t.get('ref')}] {t.get('title')} → {who(t.get('assignee_id'))}, {_when(t.get('due_at'), tz)}{dep}")
-        return "\n".join(lines)
+        return "\n".join([f"Plan for {proj(args.get('project_id'))} ({n} task{'s' if n != 1 else ''}):",
+                          *plan_lines(args.get("tasks"))])
     if tool == "update_task":
         changes = []
         if "status" in args:
@@ -210,7 +230,11 @@ def describe(db: Session, user: User, tool: str, args: dict) -> str:
         return f"“{task(args.get('task_id'))}” waits for “{task(args.get('depends_on_id'))}”"
     if tool == "create_project":
         members = ", ".join(who(i) for i in args.get("member_ids") or []) or "just you"
-        return f"New project “{args.get('name')}” with {members}, deadline {_when(args.get('deadline'), tz)}"
+        head = f"New project “{args.get('name')}” with {members}, deadline {_when(args.get('deadline'), tz)}"
+        items = args.get("tasks") or []
+        if items:
+            head += f", and {len(items)} task{'s' if len(items) != 1 else ''}:"
+        return "\n".join([head, *plan_lines(items)])
     if tool == "update_project":
         changes = []
         if "name" in args:
@@ -226,6 +250,20 @@ def describe(db: Session, user: User, tool: str, args: dict) -> str:
 _TASK_KEYS = ("title", "description", "assignee_id", "due_at", "priority", "estimate_hours", "status")
 
 
+def _create_plan(db: Session, user: User, pid: int, items: list[dict], tz: str) -> list[int]:
+    refs: dict[str, int] = {}
+    for item in items:
+        kw = {k: item[k] for k in _TASK_KEYS if k in item and item[k] is not None}
+        kw["due_at"] = _dt(item.get("due_at"), tz)
+        t = S.create_task(db, user, pid, depends_on=item.get("depends_on") or [], **kw)
+        refs[str(item.get("ref") or t.id)] = t.id
+    for item in items:
+        for r in item.get("depends_on_refs") or []:
+            if r in refs and str(item.get("ref")) in refs:
+                S.add_dependency(db, user, refs[str(item["ref"])], refs[r])
+    return list(refs.values())
+
+
 def execute(db: Session, user: User, tool: str, args: dict) -> str:
     """Run one tool through the same services the UI uses. Returns a short result string."""
     tz = user.timezone
@@ -235,19 +273,8 @@ def execute(db: Session, user: User, tool: str, args: dict) -> str:
         t = S.create_task(db, user, int(args["project_id"]), depends_on=args.get("depends_on") or [], **kw)
         return f"created task #{t.id}"
     if tool == "create_plan":
-        pid = int(args["project_id"])
-        refs: dict[str, int] = {}
-        items = args.get("tasks") or []
-        for item in items:
-            kw = {k: item[k] for k in _TASK_KEYS if k in item and item[k] is not None}
-            kw["due_at"] = _dt(item.get("due_at"), tz)
-            t = S.create_task(db, user, pid, depends_on=item.get("depends_on") or [], **kw)
-            refs[str(item.get("ref") or t.id)] = t.id
-        for item in items:
-            for r in item.get("depends_on_refs") or []:
-                if r in refs and str(item.get("ref")) in refs:
-                    S.add_dependency(db, user, refs[str(item["ref"])], refs[r])
-        return f"created tasks {list(refs.values())}"
+        ids = _create_plan(db, user, int(args["project_id"]), args.get("tasks") or [], tz)
+        return f"created tasks {ids}"
     if tool == "update_task":
         fields = {k: args[k] for k in _TASK_KEYS if k in args}
         if "due_at" in fields:
@@ -263,6 +290,9 @@ def execute(db: Session, user: User, tool: str, args: dict) -> str:
     if tool == "create_project":
         p = S.create_project(db, user, args.get("name", ""), args.get("description", ""),
                              _dt(args.get("deadline"), tz), None, args.get("member_ids") or [])
+        if args.get("tasks"):
+            ids = _create_plan(db, user, p.id, args["tasks"], tz)
+            return f"created project #{p.id} with tasks {ids}"
         return f"created project #{p.id}"
     if tool == "update_project":
         fields = {k: args[k] for k in ("name", "description", "deadline", "status") if k in args}
@@ -330,6 +360,10 @@ Rules:
 - If something important is unclear (for example which project), ask one short question instead of guessing.
 - After proposing changes, say in one or two sentences what you will do and why. Don't repeat every detail.
 - If the user is only asking (who has what, what is late), answer from the context without tools.
+- You can read public GitHub repos. When the user shares a repo link, its summary is added to the conversation;
+  otherwise call read_github_repo. Base the plan on what the repo really has: what's built, what's missing, the open issues.
+  Never say you can't open links. If a repo can't be read, say why in one line.
+- To start a project from a repo, call create_project once with its tasks in the same call.
 - {language_rule}
 """
 
@@ -380,11 +414,21 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False) -> dict:
     messages = [
         {"role": "system", "content": system_prompt(db, user)},
         *history,
+        *_repo_notes(text),
         {"role": "user", "content": text},
     ]
 
     reply = _chat_completion(messages, TOOLS)
-    calls = reply.get("tool_calls") or []
+    for _ in range(2):  # let the model read a repo, then decide
+        reads = [c for c in reply.get("tool_calls") or [] if c["function"]["name"] in READ_TOOLS]
+        if not reads:
+            break
+        messages.append({"role": "assistant", "content": reply.get("content") or None, "tool_calls": reads})
+        for call in reads:
+            messages.append({"role": "tool", "tool_call_id": call["id"],
+                             "content": run_read_tool(call["function"]["name"], _parse_args(call["function"].get("arguments")))})
+        reply = _chat_completion(messages, TOOLS)
+    calls = [c for c in reply.get("tool_calls") or [] if c["function"]["name"] not in READ_TOOLS]
     content = (reply.get("content") or "").strip()
 
     assistant = ChatMessage(user_id=user.id, role="assistant", content="")
@@ -418,6 +462,26 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False) -> dict:
     assistant.content = content
     db.commit()
     return {"user": message_out(db, user_msg), "assistant": message_out(db, assistant)}
+
+
+def run_read_tool(name: str, args: dict) -> str:
+    if name == "read_github_repo":
+        try:
+            return GH.read_repo(*GH.parse_repo(str(args.get("repo", ""))))
+        except GH.GitHubError as e:
+            return f"Could not read the repo: {e}"
+        except httpx.HTTPError:
+            return "Could not reach GitHub right now."
+    return f"Unknown tool {name}"
+
+
+def _repo_notes(text: str) -> list[dict]:
+    """Read repos linked in the message up front, so one model call is enough."""
+    notes = []
+    for owner, repo in GH.find_repos(text)[:2]:
+        body = run_read_tool("read_github_repo", {"repo": f"{owner}/{repo}"})
+        notes.append({"role": "system", "content": f"The user linked github.com/{owner}/{repo}. What it contains:\n{body}"})
+    return notes
 
 
 def _safe_describe(db, user, fn, args) -> str:

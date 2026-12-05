@@ -223,3 +223,60 @@ def test_summary_and_activity(c, team):
     r = c.get("/api/team/activity", headers=H(mo["token"]))
     assert r.status_code == 200 and len(r.json()) > 0
     assert r.json()[0]["user_name"]
+
+
+def test_ai_reads_linked_repo_and_plans_project(c, team, monkeypatch):
+    mo, no = team["Mo"], team["Nour"]
+    c.patch("/api/auth/me", headers=H(mo["token"]), json={"ai_auto_approve": False})
+    from app import github
+    read = []
+    monkeypatch.setattr(github, "read_repo", lambda o, r: read.append((o, r)) or "README: hotel booking, rooms API missing")
+    seen = []
+    import json as _j
+    args = {"name": "Hotel Booking System", "member_ids": [no["id"]], "tasks": [
+        {"ref": "t1", "title": "Rooms API", "assignee_id": no["id"]},
+        {"ref": "t2", "title": "Booking page", "depends_on_refs": ["t1"]},
+    ]}
+
+    def llm(messages, tools):
+        seen.append(messages)
+        return {"content": "Plan ready", "tool_calls": [{"id": "c1", "type": "function", "function": {
+            "name": "create_project", "arguments": _j.dumps(args)}}]}
+    monkeypatch.setattr(ai, "_chat_completion", llm)
+
+    r = c.post("/api/ai/chat", headers=H(mo["token"]),
+               json={"text": "اعمل مشروع من ده https://github.com/NourAtef112/Hotel-Booking-System"})
+    assert r.status_code == 200, r.text
+    assert read == [("NourAtef112", "Hotel-Booking-System")]
+    assert any("rooms API missing" in m["content"] for m in seen[0] if m["role"] == "system")
+    act = r.json()["assistant"]["actions"][0]
+    assert "Rooms API" in act["summary"] and "2 tasks" in act["summary"]
+
+    r = c.post(f"/api/ai/actions/{act['id']}/approve", headers=H(mo["token"]))
+    assert r.status_code == 200, r.text
+    proj = [p for p in c.get("/api/projects", headers=H(mo["token"])).json() if p["name"] == "Hotel Booking System"][0]
+    tasks = {t["title"]: t for t in c.get(f"/api/projects/{proj['id']}", headers=H(mo["token"])).json()["tasks"]}
+    assert tasks["Booking page"]["depends_on"] == [tasks["Rooms API"]["id"]]
+
+
+def test_ai_read_tool_runs_without_approval(c, team, monkeypatch):
+    mo = team["Mo"]
+    from app import github
+    monkeypatch.setattr(github, "read_repo", lambda o, r: f"repo {o}/{r}: empty")
+    monkeypatch.setattr(ai, "_chat_completion", _fake_llm([
+        {"content": None, "tool_calls": [{"id": "r1", "type": "function", "function": {
+            "name": "read_github_repo", "arguments": '{"repo": "NourAtef112/Hotel-Booking-System"}'}}]},
+        {"content": "The repo is empty so far."},
+    ]))
+    r = c.post("/api/ai/chat", headers=H(mo["token"]), json={"text": "what's in Nour's hotel repo?"})
+    assert r.status_code == 200, r.text
+    msg = r.json()["assistant"]
+    assert msg["content"] == "The repo is empty so far."
+    assert msg["actions"] == []
+
+
+def test_github_link_parsing():
+    from app import github
+    assert github.find_repos("see https://github.com/NourAtef112/Hotel-Booking-System/tree/main/src") == [("NourAtef112", "Hotel-Booking-System")]
+    assert github.parse_repo("git@github.com:a-b/c.d.git") == ("a-b", "c.d")
+    assert github.parse_repo("owner/repo") == ("owner", "repo")

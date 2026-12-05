@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     ai_base_url: str = "https://api.groq.com/openai/v1"
     ai_chat_model: str = "openai/gpt-oss-120b"
     ai_stt_model: str = "whisper-large-v3"
+    # Optional: lets the assistant read GitHub repos past the 60-an-hour anonymous limit
+    github_token: str = ""
 
     # Web push (generate with: python -m app.gen_vapid)
     vapid_public_key: str = ""
