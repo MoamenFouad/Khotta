@@ -1,4 +1,5 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
@@ -6,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from ..auth import current_user
 from ..db import get_db
-from ..models import Project, Task, User, Workspace, WorkspaceMember, utcnow
-from ..services import task_out, user_out, workspace_id_for, workspace_users
+from ..models import Activity, Project, ProjectMember, Task, User, Workspace, WorkspaceMember, utcnow
+from ..services import iso, task_out, user_out, user_projects, workspace_id_for, workspace_users
 
 router = APIRouter(prefix="/api/team", tags=["team"])
 
@@ -40,6 +41,111 @@ def team(user: User = Depends(current_user), db: Session = Depends(get_db)):
     unassigned = sum(1 for t in open_tasks if t.assignee_id is None)
     return {"team": {"id": ws.id, "name": ws.name, "invite_code": ws.invite_code},
             "people": people, "unassigned": unassigned}
+
+
+def _local_day_bounds(tz: str, day_offset: int = 0) -> tuple[datetime, datetime]:
+    """[start, end) of a local calendar day, as naive UTC."""
+    z = ZoneInfo(tz)
+    local = datetime.now(z).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=day_offset)
+    start = local.astimezone(timezone.utc).replace(tzinfo=None)
+    end = (local + timedelta(days=1)).astimezone(timezone.utc).replace(tzinfo=None)
+    return start, end
+
+
+@router.get("/summary")
+def summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Numbers for the Today rings, Projects tiles and Team stats."""
+    wid = workspace_id_for(db, user)
+    now = utcnow()
+    tz = user.timezone
+    all_tasks = db.scalars(
+        select(Task).join(Project, Project.id == Task.project_id)
+        .where(Project.workspace_id == wid, Project.status == "active")
+    ).all()
+    mine = [t for t in all_tasks if t.assignee_id == user.id]
+
+    day_start, day_end = _local_day_bounds(tz)
+    done_today = [t for t in mine if t.completed_at and day_start <= t.completed_at < day_end]
+    open_due_today = [t for t in mine if t.status != "done" and t.due_at and t.due_at < day_end]
+    week_ago = now - timedelta(days=7)
+    two_weeks_ago = now - timedelta(days=14)
+    finished_week = [t for t in all_tasks if t.completed_at and t.completed_at >= week_ago]
+    finished_prev = [t for t in all_tasks if t.completed_at and two_weeks_ago <= t.completed_at < week_ago]
+    timed = [t for t in finished_week if t.due_at]
+    on_time = [t for t in timed if t.completed_at <= t.due_at]
+    open_all = [t for t in all_tasks if t.status != "done"]
+    due_week = [t for t in all_tasks if t.due_at and week_ago <= t.due_at <= now + timedelta(days=7)]
+
+    # On-time streak: days back from today with no task of mine that ended up late.
+    streak = 0
+    joined = user.created_at
+    for back in range(0, 60):
+        s, e = _local_day_bounds(tz, -back)
+        if e <= joined:
+            break
+        due_that_day = [t for t in mine if t.due_at and s <= t.due_at < e and t.due_at <= now]
+        if any((t.completed_at or now) > t.due_at for t in due_that_day):
+            break
+        streak += 1
+
+    admin_projects = set(db.scalars(select(ProjectMember.project_id).where(
+        ProjectMember.user_id == user.id, ProjectMember.role == "admin")).all())
+
+    # Planned hours per day for the next 7 days, per person (no estimate counts as 1 h).
+    days = []
+    for offset in range(7):
+        s, e = _local_day_bounds(tz, offset)
+        per = {}
+        for t in open_all:
+            if t.assignee_id and t.due_at and s <= t.due_at < e:
+                per[t.assignee_id] = per.get(t.assignee_id, 0) + (t.estimate_hours or 1)
+        local = s.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(tz))
+        days.append({"date": local.date().isoformat(), "hours": {str(k): round(v, 1) for k, v in per.items()}})
+
+    return {
+        "my": {
+            "done_today": len(done_today),
+            "planned_today": len(done_today) + len(open_due_today),
+            "open": sum(1 for t in mine if t.status != "done"),
+            "due_today": sum(1 for t in mine if t.status != "done" and t.due_at and day_start <= t.due_at < day_end),
+            "overdue": sum(1 for t in mine if t.status != "done" and t.due_at and t.due_at < now),
+            "streak": streak,
+        },
+        "team": {
+            "finished_week": len(finished_week),
+            "finished_prev_week": len(finished_prev),
+            "due_week_done": sum(1 for t in due_week if t.status == "done"),
+            "due_week_total": len(due_week),
+            "on_time_pct": round(100 * len(on_time) / len(timed)) if timed else None,
+            "late_week": len(timed) - len(on_time),
+            "open": len(open_all),
+            "unassigned": sum(1 for t in open_all if t.assignee_id is None),
+            "review_waiting": sum(1 for t in open_all if t.status == "review" and t.project_id in admin_projects),
+        },
+        "hours_by_day": days,
+    }
+
+
+@router.get("/activity")
+def activity(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Latest changes across every project I'm in."""
+    project_ids = [p.id for p in user_projects(db, user)]
+    if not project_ids:
+        return []
+    rows = db.scalars(select(Activity).where(Activity.project_id.in_(project_ids))
+                      .order_by(Activity.created_at.desc()).limit(25)).all()
+    names = {u.id: u.name for u in workspace_users(db, workspace_id_for(db, user))}
+    projects = {p.id: p.name for p in db.scalars(select(Project).where(Project.id.in_(project_ids)))}
+    out = []
+    for a in rows:
+        task = db.get(Task, a.task_id) if a.task_id else None
+        out.append({
+            "id": a.id, "action": a.action, "detail": a.detail, "created_at": iso(a.created_at),
+            "user_id": a.user_id, "user_name": names.get(a.user_id, "Someone"),
+            "project_id": a.project_id, "project_name": projects.get(a.project_id, ""),
+            "task_id": a.task_id, "task_title": task.title if task else None,
+        })
+    return out
 
 
 @router.get("/my-tasks")

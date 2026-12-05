@@ -28,44 +28,41 @@ export default function Login() {
     }
   }
 
+  const sep = <div className="hairline" style={{ marginLeft: 16 }} />
+
   return (
     <main className="login">
-      <div className="login-mark" aria-hidden>
-        <span /><span /><span /><i />
+      <div className="app-icon" aria-hidden="true"><span /><span /><span /><i /></div>
+      <div>
+        <h1 className="large-title">Khotta</h1>
+        <p style={{ fontSize: 17, color: '#6C6C70', marginTop: 4, lineHeight: '23px' }}>Say what needs doing. Khotta splits it across your team and reminds everyone.</p>
       </div>
-      <h1 className="login-title">Khotta</h1>
-      <p className="login-sub">Say what needs doing. Khotta splits it across your team and reminds everyone.</p>
 
       {isIOS() && !isStandalone() && (
-        <p className="install-hint">
-          On iPhone, notifications only work from the Home Screen app: tap Share in Safari, then “Add to Home Screen”, and open Khotta from the icon.
-        </p>
+        <div className="banner">On iPhone, tap Share in Safari, then “Add to Home Screen”, and open Khotta from the icon. Notifications only work there.</div>
       )}
 
-      <form className="login-form" onSubmit={submit}>
-        {mode === 'register' && (
-          <label className="field"><span>Your name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
-          </label>
-        )}
-        <label className="field"><span>Email</span>
-          <input type="email" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
-        </label>
-        <label className="field"><span>Password</span>
-          <input type="password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)}
-            autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={6} required />
-        </label>
-        {mode === 'register' && (
-          <label className="field"><span>Team code</span>
-            <input dir="ltr" value={code} onChange={(e) => setCode(e.target.value)} required />
-          </label>
-        )}
+      <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="list">
+          {mode === 'register' && (<>
+            <label><span className="sr">Your name</span><input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name" required /></label>
+            {sep}
+          </>)}
+          <label><span className="sr">Email</span><input className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" autoComplete="email" autoCapitalize="none" required /></label>
+          {sep}
+          <label><span className="sr">Password</span><input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password"
+            autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={6} required /></label>
+          {mode === 'register' && (<>
+            {sep}
+            <label><span className="sr">Team code</span><input className="field" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Team code" autoCapitalize="none" required /></label>
+          </>)}
+        </div>
         {err && <p className="form-error" role="alert">{err}</p>}
-        <button className="btn primary wide" disabled={busy}>{mode === 'login' ? 'Sign in' : 'Create account'}</button>
+        <button className="btn primary wide" style={{ height: 50, borderRadius: 14, fontSize: 17 }} disabled={busy}>{mode === 'login' ? 'Sign In' : 'Create Account'}</button>
       </form>
 
-      <button className="link-btn" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setErr('') }}>
-        {mode === 'login' ? 'New here? Create an account with your team code' : 'Have an account? Sign in'}
+      <button className="text-btn" style={{ alignSelf: 'center' }} onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setErr('') }}>
+        {mode === 'login' ? 'New here? Create an account' : 'Have an account? Sign in'}
       </button>
     </main>
   )

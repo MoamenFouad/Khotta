@@ -94,4 +94,56 @@ export const isStandalone = () =>
   window.matchMedia('(display-mode: standalone)').matches ||
   (navigator as unknown as { standalone?: boolean }).standalone === true
 
-export const PROJECT_COLORS = ['#2D5BFF', '#1E9E6A', '#E08A00', '#8B5CF6', '#E5484D', '#0E9AA7']
+export const PROJECT_COLORS = ['#007AFF', '#34C759', '#FF9500', '#AF52DE', '#FF3B30', '#5856D6', '#8E8E93']
+
+export const STATUS_COLOR: Record<Status, string> = {
+  backlog: '#C7C7CC', todo: '#007AFF', in_progress: '#FF9500', review: '#AF52DE', done: '#34C759',
+}
+
+export function shortDate(iso: string | null): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`
+}
+
+export function countdown(iso: string | null): string {
+  if (!iso) return ''
+  let s = Math.max(0, Math.floor((new Date(iso).getTime() - Date.now()) / 1000))
+  const d = Math.floor(s / 86400); s -= d * 86400
+  const h = Math.floor(s / 3600); s -= h * 3600
+  const m = Math.floor(s / 60); s -= m * 60
+  const p = (n: number) => String(n).padStart(2, '0')
+  return d > 0 ? `${d}d ${h}h ${p(m)}m` : `${h}:${p(m)}:${p(s)}`
+}
+
+export function sameLocalDay(iso: string | null, day: Date) {
+  if (!iso) return false
+  const d = new Date(iso)
+  return d.getFullYear() === day.getFullYear() && d.getMonth() === day.getMonth() && d.getDate() === day.getDate()
+}
+
+export function describeActivity(a: { action: string; detail: string; user_id: number | null; user_name: string; task_title: string | null; project_name: string }, meId?: number) {
+  const who = a.user_id && a.user_id === meId ? 'You' : a.user_name.split(' ')[0]
+  const t = a.task_title ? `“${a.task_title}”` : 'a task'
+  switch (a.action) {
+    case 'task_created': return `${who} added ${t}`
+    case 'task_moved': {
+      const to = (a.detail.split('->')[1] || '') as Status
+      return to === 'done' ? `${who} finished ${t}` : `${who} moved ${t} to ${STATUS_LABEL[to] || to}`
+    }
+    case 'task_assigned': return `${who} reassigned ${t}`
+    case 'task_deleted': return `${who} deleted “${a.detail}”`
+    case 'project_created': return `${who} created ${a.project_name}`
+    case 'project_updated': return `${who} edited ${a.project_name}`
+    case 'member_set': case 'member_removed': return `${who} changed who’s on ${a.project_name}`
+    default: return `${who} made a change in ${a.project_name}`
+  }
+}
+
+export function shortAgo(iso: string) {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000
+  if (s < 60) return 'now'
+  if (s < 3600) return `${Math.floor(s / 60)}m`
+  if (s < 86400) return `${Math.floor(s / 3600)}h`
+  return `${Math.floor(s / 86400)}d`
+}

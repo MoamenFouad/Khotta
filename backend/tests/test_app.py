@@ -211,3 +211,15 @@ def test_push_delivery(c, team, monkeypatch):
     assert r.status_code == 200, r.text
     assert posted and posted[0][0] == "https://web.push.apple.com/abc"
     assert posted[0][1]["headers"]["Authorization"].startswith("vapid t=")
+
+
+def test_summary_and_activity(c, team):
+    mo = team["Mo"]
+    r = c.get("/api/team/summary", headers=H(mo["token"]))
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert set(j["my"]) >= {"done_today", "planned_today", "open", "overdue", "streak"}
+    assert len(j["hours_by_day"]) == 7
+    r = c.get("/api/team/activity", headers=H(mo["token"]))
+    assert r.status_code == 200 and len(r.json()) > 0
+    assert r.json()[0]["user_name"]

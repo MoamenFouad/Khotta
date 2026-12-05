@@ -143,3 +143,18 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   }
   return res.json() as Promise<T>
 }
+
+export interface Summary {
+  my: { done_today: number; planned_today: number; open: number; due_today: number; overdue: number; streak: number }
+  team: {
+    finished_week: number; finished_prev_week: number; due_week_done: number; due_week_total: number
+    on_time_pct: number | null; late_week: number; open: number; unassigned: number; review_waiting: number
+  }
+  hours_by_day: { date: string; hours: Record<string, number> }[]
+}
+
+export interface ActivityItem {
+  id: number; action: string; detail: string; created_at: string
+  user_id: number | null; user_name: string; project_id: number; project_name: string
+  task_id: number | null; task_title: string | null
+}

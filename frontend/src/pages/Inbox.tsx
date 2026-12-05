@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, type Notice } from '../api'
-import { Empty, Spinner } from '../components'
+import { Empty, I, Spinner } from '../components'
 import { clearBadge } from '../push'
 import { useApp } from '../store'
 import { ago } from '../util'
@@ -20,20 +20,26 @@ export default function Inbox() {
 
   return (
     <main className="page">
-      <header className="page-head"><h1>Notifications</h1></header>
+      <div className="topbar"><button className="pill-back" onClick={() => nav(-1)}><I.back /><span>Back</span></button></div>
+      <h1 className="large-title" style={{ marginTop: -8 }}>Notifications</h1>
       {!items && <Spinner />}
-      {items?.length === 0 && <Empty title="No notifications yet" />}
-      <ul className="inbox">
-        {items?.map((n) => (
-          <li key={n.id}>
-            <button className={n.read ? '' : 'unread'} onClick={() => nav(n.url)}>
-              <span className="inbox-title">{n.title}</span>
-              {n.body && <span className="inbox-body" dir="auto">{n.body}</span>}
-              <span className="inbox-time">{ago(n.created_at)}</span>
+      {items?.length === 0 && <Empty title="No notifications yet">You’ll see new tasks, reviews and reminders here.</Empty>}
+      {items && items.length > 0 && (
+        <div className="list">
+          {items.map((n) => (
+            <button key={n.id} className="row" style={{ alignItems: 'flex-start', padding: '11px 16px', '--inset': '38px' } as React.CSSProperties} onClick={() => nav(n.url)}>
+              <span style={{ flex: 'none', width: 10, height: 10, marginTop: 6, borderRadius: 5, background: n.read ? 'transparent' : '#007AFF' }} />
+              <span className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <strong style={{ fontWeight: 600, fontSize: 15 }}>{n.title}</strong>
+                  <span style={{ fontSize: 13, color: '#6C6C70', flex: 'none' }}>{ago(n.created_at)}</span>
+                </span>
+                {n.body && <span style={{ fontSize: 15, lineHeight: '20px' }} dir="auto">{n.body}</span>}
+              </span>
             </button>
-          </li>
-        ))}
-      </ul>
+          ))}
+        </div>
+      )}
     </main>
   )
 }

@@ -3,73 +3,151 @@ import type { Task } from './api'
 import { useApp } from './store'
 import { PRIORITY_LABEL, dueLabel, dueState, initials } from './util'
 
-const AVATAR_TONES = ['#2D5BFF', '#1E9E6A', '#8B5CF6', '#E08A00', '#0E9AA7', '#E5484D']
+const AVATAR_TONES = ['#34C759', '#5856D6', '#C93400', '#007AFF', '#AF52DE', '#FF9500']
+export const personColor = (id: number) => AVATAR_TONES[(Math.max(id, 1) - 1) % AVATAR_TONES.length]
 
-export function Avatar({ id, name, size = 28 }: { id?: number | null; name?: string; size?: number }) {
+/* ---------- icons (stroke SVG, SF Symbols in spirit) ---------- */
+type IconProps = { size?: number; color?: string }
+const sv = (size: number, children: ReactNode, fill = false, color = 'currentColor') => (
+  <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true"
+    fill={fill ? color : 'none'} stroke={fill ? 'none' : color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+)
+export const I = {
+  back: ({ size = 22 }: IconProps) => sv(size, <path d="M15 5l-7 7 7 7" strokeWidth="2.4" />),
+  chev: ({ size = 13 }: IconProps) => sv(size, <path d="M9 5l7 7-7 7" strokeWidth="2.8" />, false, '#C7C7CC'),
+  updown: ({ size = 13 }: IconProps) => sv(size, <path d="M8 9l4-4 4 4M8 15l4 4 4-4" strokeWidth="2.6" />, false, '#C7C7CC'),
+  close: ({ size = 18 }: IconProps) => sv(size, <path d="M6 6l12 12M18 6L6 18" strokeWidth="2.4" />),
+  check: ({ size = 20, color }: IconProps) => sv(size, <path d="M5 12l5 5 9-10" strokeWidth="2.6" />, false, color),
+  plus: ({ size = 22 }: IconProps) => sv(size, <path d="M12 5v14M5 12h14" strokeWidth="2.4" />),
+  bell: ({ size = 21 }: IconProps) => sv(size, <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Zm4 4a2 2 0 0 0 4 0" strokeWidth="1.8" />),
+  more: ({ size = 22 }: IconProps) => sv(size, <><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></>, true),
+  search: ({ size = 17 }: IconProps) => sv(size, <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></>),
+  trash: ({ size = 20 }: IconProps) => sv(size, <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />),
+  mic: ({ size = 26, color }: IconProps) => sv(size, <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" />, true, color),
+  sparkle: ({ size = 18, color = '#fff' }: IconProps) => sv(size, <path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2Zm6 12 .9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9L18 14Z" />, true, color),
+  flag: ({ size = 18, color = '#FF9500' }: IconProps) => sv(size, <path d="M5 3h2v18H5zM7 4h11l-2.5 4L18 12H7z" />, true, color),
+  lock: ({ size = 12 }: IconProps) => sv(size, <path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z" strokeWidth="2.4" />),
+  flame: ({ size = 15 }: IconProps) => sv(size, <path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5Z" />, true, '#FF9500'),
+  play: ({ size = 16 }: IconProps) => sv(size, <path d="M7 4v16l13-8z" />, true),
+  share: ({ size = 20 }: IconProps) => sv(size, <path d="M12 3v12M7 8l5-5 5 5M5 13v7h14v-7" />),
+  personAdd: ({ size = 22 }: IconProps) => sv(size, <path d="M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 9a6 6 0 0 1 12 0M19 8v6M16 11h6" />),
+  today: ({ size = 24, fill }: IconProps & { fill?: boolean }) => fill
+    ? sv(size, <path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2Zm-2 7v10h14V9H5Zm3.3 4.7 1.4-1.4 1.8 1.8 3.8-3.8 1.4 1.4-5.2 5.2-3.2-3.2Z" />, true)
+    : sv(size, <path d="M7 3v2M17 3v2M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm4 9 2 2 4-4" strokeWidth="1.8" />),
+  folder: ({ size = 24, fill }: IconProps & { fill?: boolean }) => sv(size, <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" strokeWidth="1.8" />, !!fill),
+  team: ({ size = 24, fill }: IconProps & { fill?: boolean }) => fill
+    ? sv(size, <path d="M9 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 8a6 6 0 0 1 12 0H3Zm13-8a3 3 0 1 0 0-6v6Zm1 2.2A5 5 0 0 1 21 20h-4.5a7.5 7.5 0 0 0-1.6-5.4 5 5 0 0 1 2.1-.4Z" />, true)
+    : sv(size, <path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-5 8a5 5 0 0 1 10 0M16 11a2.5 2.5 0 1 0 0-5M17 14a4 4 0 0 1 3 5" strokeWidth="1.8" />),
+  gear: ({ size = 24 }: IconProps) => sv(size, <><circle cx="12" cy="12" r="3" /><path d="M19.4 12a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2-1.2L14.5 3h-4l-.4 2.6a7.6 7.6 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z" /></>),
+}
+
+export function Avatar({ id, name, size = 30 }: { id?: number | null; name?: string; size?: number }) {
   if (!id || !name) {
-    return <span className="avatar empty" style={{ width: size, height: size }} aria-label="Unassigned">?</span>
+    return <span className="avatar empty" style={{ width: size, height: size, fontSize: size * 0.4 }} aria-label="Unassigned">?</span>
   }
   return (
     <span className="avatar" title={name} aria-label={name}
-      style={{ width: size, height: size, background: AVATAR_TONES[id % AVATAR_TONES.length], fontSize: size * 0.42 }}>
+      style={{ width: size, height: size, background: personColor(id), fontSize: size * 0.38 }}>
       {initials(name)}
     </span>
   )
 }
 
-export function TaskCard({ task, onOpen, showProject }: { task: Task; onOpen: () => void; showProject?: { name: string; color: string } }) {
-  const { people } = useApp()
-  const due = dueState(task.due_at, task.status === 'done')
-  const person = task.assignee_id ? people[task.assignee_id] : undefined
+export function Ring({ value, total, size = 30, color = '#007AFF', stroke = 4, label }: {
+  value: number; total: number; size?: number; color?: string; stroke?: number; label?: string
+}) {
+  const r = (size - stroke) / 2
+  const c = 2 * Math.PI * r
+  const pct = total ? Math.min(1, value / total) : 0
   return (
-    <button className={`task-card s-${task.status}`} onClick={onOpen}>
-      <span className="task-rail" aria-hidden />
-      <span className="task-body">
-        {showProject && (
-          <span className="task-project"><i style={{ background: showProject.color }} />{showProject.name}</span>
-        )}
-        <span className="task-title" dir="auto">{task.title}</span>
-        <span className="task-meta">
-          {task.due_at && <span className={`due due-${due}`}>{due === 'overdue' ? 'Overdue: ' : ''}{dueLabel(task.due_at)}</span>}
-          {(task.priority === 'high' || task.priority === 'urgent') && (
-            <span className={`prio prio-${task.priority}`}>{PRIORITY_LABEL[task.priority]}</span>
-          )}
-          {task.blocked && <span className="blocked">Waiting on another task</span>}
-        </span>
-      </span>
-      <Avatar id={task.assignee_id} name={person?.name} />
-    </button>
+    <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img" aria-label={label || `${Math.round(pct * 100)}% done`}>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#E5E5EA" strokeWidth={stroke} />
+      {pct > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
+        strokeDasharray={`${c * pct} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />}
+    </svg>
   )
 }
 
-export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+interface TaskRowProps {
+  task: Task
+  onOpen: () => void
+  onToggle: () => void
+  projectName?: string
+  showAssignee?: boolean
+  blocks?: number
+  waitsFor?: string
+  rich?: boolean
+}
+
+export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blocks = 0, waitsFor, rich }: TaskRowProps) {
+  const { people } = useApp()
+  const done = task.status === 'done'
+  const state = dueState(task.due_at, done)
+  const person = task.assignee_id ? people[task.assignee_id] : undefined
+  const hot = task.priority === 'high' || task.priority === 'urgent'
+  const dueText = task.due_at ? dueLabel(task.due_at) : ''
+  return (
+    <div className={`task-row ${done ? 'done' : ''}`}>
+      <button className={`check ${done ? 'on' : ''}`} onClick={onToggle}
+        aria-label={done ? `Mark “${task.title}” not done` : `Complete “${task.title}”`}>
+        {done && <I.check size={14} color="#fff" />}
+      </button>
+      <button className="task-main" onClick={onOpen}>
+        <span className="task-title" dir="auto">{task.title}</span>
+        {rich ? (
+          <span className="tags">
+            {task.due_at && <span className={`tag ${state === 'overdue' ? 'red' : state === 'today' ? 'orange' : ''}`}>
+              {state === 'overdue' ? `Overdue, ${dueText}` : dueText}</span>}
+            {hot && <span className={`tag ${task.priority === 'urgent' ? 'red' : 'orange'}`}>{PRIORITY_LABEL[task.priority]}</span>}
+            {task.blocked && <span className="tag purple">Waiting</span>}
+            {blocks > 0 && <span className="tag">Blocks {blocks}</span>}
+            {task.estimate_hours ? <span className="tag blue">{task.estimate_hours} h</span> : null}
+          </span>
+        ) : (
+          (dueText || projectName) && (
+            <span className="task-sub">
+              {dueText && <span className={state === 'overdue' ? 'late' : state === 'today' ? 'soon' : ''}>{dueText}</span>}
+              {dueText && projectName ? ' · ' : ''}{projectName}
+            </span>
+          )
+        )}
+        {!rich && task.blocked && <span className="task-note"><I.lock />{waitsFor ? `Waiting for ${waitsFor}` : 'Waiting on another task'}</span>}
+      </button>
+      {showAssignee ? <Avatar id={task.assignee_id} name={person?.name} size={30} />
+        : hot && !done && <span className="flag" role="img" aria-label={`${PRIORITY_LABEL[task.priority]} priority`}>
+          <I.flag color={task.priority === 'urgent' ? '#FF3B30' : '#FF9500'} /></span>}
+    </div>
+  )
+}
+
+export function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
   }, [open, onClose])
   if (!open) return null
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <section className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <header className="sheet-head">
-          <h2>{title}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">✕</button>
-        </header>
-        <div className="sheet-body">{children}</div>
-      </section>
+      <section className="sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>{children}</section>
+    </div>
+  )
+}
+
+export function SheetNav({ title, onCancel, onDone, doneDisabled }: { title: string; onCancel: () => void; onDone?: () => void; doneDisabled?: boolean }) {
+  return (
+    <div className="sheet-nav">
+      <button className="round-btn gray plain" onClick={onCancel} aria-label="Cancel"><I.close /></button>
+      <h2>{title}</h2>
+      {onDone ? <button className="round-btn filled" onClick={onDone} disabled={doneDisabled} aria-label="Save"><I.check /></button> : <span />}
     </div>
   )
 }
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <div className="empty">
-      <p className="empty-title">{title}</p>
-      {children}
-    </div>
-  )
+  return <div className="empty"><b>{title}</b>{children}</div>
 }
 
 export function Spinner() {
