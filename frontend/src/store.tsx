@@ -1,0 +1,75 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { api, setUnauthorizedHandler, token, type Me, type Team } from './api'
+
+interface Ctx {
+  me: Me | null
+  ready: boolean
+  team: Team | null
+  people: Record<number, { id: number; name: string }>
+  signIn: (t: string, me: Me) => void
+  signOut: () => void
+  setMe: (m: Me) => void
+  refreshTeam: () => Promise<void>
+  toast: (msg: string) => void
+  toastMsg: string | null
+  unread: number
+  refreshUnread: () => Promise<void>
+}
+
+const AppCtx = createContext<Ctx>(null as unknown as Ctx)
+export const useApp = () => useContext(AppCtx)
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [me, setMe] = useState<Me | null>(null)
+  const [ready, setReady] = useState(false)
+  const [team, setTeam] = useState<Team | null>(null)
+  const [toastMsg, setToast] = useState<string | null>(null)
+  const [unread, setUnread] = useState(0)
+
+  const signOut = useCallback(() => {
+    token.clear()
+    setMe(null)
+    setTeam(null)
+  }, [])
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => setMe(null))
+    if (!token.get()) { setReady(true); return }
+    api<Me>('/api/auth/me').then(setMe).catch(() => {}).finally(() => setReady(true))
+  }, [])
+
+  const refreshTeam = useCallback(async () => {
+    try { setTeam(await api<Team>('/api/team')) } catch { /* shown elsewhere */ }
+  }, [])
+
+  const refreshUnread = useCallback(async () => {
+    try { setUnread((await api<{ unread: number }>('/api/notifications')).unread) } catch { /* ignore */ }
+  }, [])
+
+  useEffect(() => {
+    if (!me) return
+    refreshTeam()
+    refreshUnread()
+    const onFocus = () => { if (document.visibilityState === 'visible') { refreshUnread(); refreshTeam() } }
+    document.addEventListener('visibilitychange', onFocus)
+    return () => document.removeEventListener('visibilitychange', onFocus)
+  }, [me, refreshTeam, refreshUnread])
+
+  const toast = useCallback((msg: string) => {
+    setToast(msg)
+    window.setTimeout(() => setToast((m) => (m === msg ? null : m)), 3200)
+  }, [])
+
+  const people: Ctx['people'] = {}
+  team?.people.forEach((p) => { people[p.id] = p })
+
+  return (
+    <AppCtx.Provider value={{
+      me, ready, team, people, toast, toastMsg, unread, refreshUnread, refreshTeam, setMe,
+      signIn: (t, m) => { token.set(t); setMe(m) },
+      signOut,
+    }}>
+      {children}
+    </AppCtx.Provider>
+  )
+}

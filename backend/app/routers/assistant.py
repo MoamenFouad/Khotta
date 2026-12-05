@@ -1,0 +1,101 @@
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import ai
+from ..auth import current_user
+from ..config import get_settings
+from ..db import get_db
+from ..models import ChatMessage, PendingAction, User
+from ..scheduler import run_tick
+
+router = APIRouter(prefix="/api", tags=["assistant"])
+
+MAX_AUDIO = 15 * 1024 * 1024  # ~10+ minutes of compressed speech
+
+
+class ChatIn(BaseModel):
+    text: str
+
+
+def _wrap(fn):
+    try:
+        return fn()
+    except ai.AIError as e:
+        raise HTTPException(e.status, e.message)
+
+
+@router.get("/ai/messages")
+def history(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(ChatMessage).where(ChatMessage.user_id == user.id)
+                      .order_by(ChatMessage.id.desc()).limit(40)).all()
+    return [ai.message_out(db, m) for m in reversed(rows)]
+
+
+@router.delete("/ai/messages")
+def clear_history(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    for m in db.scalars(select(ChatMessage).where(ChatMessage.user_id == user.id)):
+        db.delete(m)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/ai/chat")
+def chat(body: ChatIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return _wrap(lambda: ai.chat(db, user, body.text))
+
+
+@router.post("/ai/voice")
+def voice(audio: UploadFile = File(...), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    # Sync on purpose: FastAPI runs it in a thread, so slow AI calls never block other requests.
+    data = audio.file.read()
+    if len(data) < 800:
+        raise HTTPException(400, "التسجيل قصير أوي، اضغط وكمل كلامك")
+    if len(data) > MAX_AUDIO:
+        raise HTTPException(400, "التسجيل طويل أوي، قسمه على كذا مرة")
+
+    def run():
+        text = ai.transcribe(data, audio.filename or "voice.m4a", audio.content_type or "audio/mp4",
+                             hint=ai.voice_hint(db, user))
+        return ai.chat(db, user, text, via_voice=True)
+
+    return _wrap(run)
+
+
+@router.post("/ai/actions/{action_id}/approve")
+def approve(action_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    a = ai.approve(db, user, action_id)
+    return {"id": a.id, "status": a.status, "result": a.result}
+
+
+@router.post("/ai/actions/{action_id}/reject")
+def reject(action_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    a = ai.reject(db, user, action_id)
+    return {"id": a.id, "status": a.status}
+
+
+@router.post("/ai/messages/{message_id}/approve-all")
+def approve_all(message_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    ids = db.scalars(select(PendingAction.id).where(PendingAction.message_id == message_id,
+                                                    PendingAction.user_id == user.id,
+                                                    PendingAction.status == "pending")
+                     .order_by(PendingAction.id)).all()
+    out = [ai.approve(db, user, i) for i in ids]
+    return [{"id": a.id, "status": a.status, "result": a.result} for a in out]
+
+
+@router.get("/ai/suggestions")
+def suggestions(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return {"text": _wrap(lambda: ai.suggestions(db, user))}
+
+
+# ---------- cron ----------
+
+@router.api_route("/cron/tick", methods=["GET", "POST"])
+def cron_tick(secret: str | None = Query(default=None), x_cron_secret: str | None = Header(default=None),
+              db: Session = Depends(get_db)):
+    if (secret or x_cron_secret) != get_settings().cron_secret:
+        raise HTTPException(403, "Bad cron secret")
+    ai.expire_old_pending(db)
+    return run_tick(db)

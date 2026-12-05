@@ -1,0 +1,96 @@
+# خطة (Khotta)
+
+A voice-first team planner for small teams, installed on the phone as a PWA.
+Talk to it in Egyptian Arabic, it turns what you say into projects, tasks, owners,
+deadlines and dependencies, then reminds everyone with push notifications.
+
+## What it does
+
+- **Voice assistant (Egyptian Arabic).** Tap the mic, explain the work. Whisper large v3
+  transcribes it, an LLM with tool calling plans it: creates projects, splits work into
+  tasks, balances load across the team, sets deadlines with a safety margin, links
+  dependencies. Typing is there as a fallback.
+- **Approve or auto-run.** By default every change the assistant proposes waits for your
+  approval card. Settings has a switch to let it act right away.
+- **Pipeline per project.** Backlog → To do → In progress → Review → Done, with
+  "must finish before" dependencies and a blocked flag.
+- **Roles per project.** Admins edit the project and manage people; members work on tasks.
+- **Notifications.** Push + in-app inbox for: task assigned to you, task waiting for review
+  (to admins), task unblocked, 24h and 2h before a due time, overdue, project deadline in
+  3 days / 1 day, and a morning brief at the hour you pick.
+- **Team view.** Who has how many open, in-progress and overdue tasks across all projects.
+- **Product-ready schema.** Everything hangs off a workspace (team) with its own invite code,
+  so more teams can be added later without migrating data.
+
+## Stack
+
+| Part | Choice |
+| --- | --- |
+| API | FastAPI, SQLAlchemy 2, Postgres (SQLite locally) |
+| Auth | Email + password, JWT, team invite code |
+| AI | Any OpenAI-compatible API. Default: Groq free tier (`whisper-large-v3`, `openai/gpt-oss-120b`) |
+| Push | Web Push with VAPID (`pywebpush`), service worker in `frontend/public/sw.js` |
+| Web app | React 19 + Vite + TypeScript, RTL Arabic UI, installable PWA |
+| Hosting | One Docker service (API serves the built PWA). Render free + Neon free Postgres |
+| CI | GitHub Actions: backend tests + frontend build on every push |
+
+## Run locally
+
+```bash
+# API
+cd backend
+pip install -r requirements.txt
+cp .env.example .env          # add your Groq key; generate VAPID keys with the next line
+python -m app.gen_vapid
+uvicorn app.main:app --reload
+
+# Web app (second terminal)
+cd frontend
+npm install
+npm run dev                   # http://localhost:5173, proxies /api to :8000
+```
+
+Tests: `cd backend && python -m pytest -q`
+
+Push notifications and the microphone need HTTPS on a phone, so test those on the deployed URL.
+
+## Deploy (all free)
+
+1. **Groq key:** https://console.groq.com/keys → create key.
+2. **Database:** https://neon.com → new project → copy the connection string.
+3. **VAPID keys:** `cd backend && python -m app.gen_vapid` → keep both lines.
+4. **Render:** https://render.com → New → Blueprint → pick this repo (uses `render.yaml`).
+   Fill in `DATABASE_URL`, `AI_API_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
+   `VAPID_SUBJECT` (`mailto:you@example.com`) and `INVITE_CODE`.
+5. **Scheduler:** at https://cron-job.org create two jobs:
+   - every 30 min: `https://<your-app>.onrender.com/api/cron/tick?secret=<CRON_SECRET>`
+     (copy `CRON_SECRET` from Render's environment tab)
+   - every 14 min: `https://<your-app>.onrender.com/api/health` (keeps the free service awake
+     without waking the database)
+6. **On each iPhone:** open the URL in Safari → Share → Add to Home Screen → open it from the
+   icon → sign up with the invite code → Settings → turn on notifications.
+
+The first person to sign up with `INVITE_CODE` creates the team; everyone after joins it.
+
+## Project layout
+
+```
+backend/app/
+  models.py        tables (workspace, project, task, dependency, push, notification, chat…)
+  services.py      all business rules: permissions, activity log, notifications
+  ai.py            transcription, context building, tools, approval flow
+  scheduler.py     reminders, deadlines, morning brief (idempotent)
+  push.py          Web Push sending + inbox
+  routers/         REST endpoints
+frontend/src/
+  pages/           Today, Projects, ProjectBoard, Team, Assistant, Inbox, Settings
+  useRecorder.ts   mic recording + live level
+  push.ts          service worker + push subscription
+```
+
+## Next ideas
+
+- Weekly plan view (timeline of the next 14 days)
+- Google Calendar sync for deadlines
+- Spoken replies (text to speech) as an option
+- Alembic migrations once the schema settles

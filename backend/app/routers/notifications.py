@@ -1,0 +1,83 @@
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from ..auth import current_user
+from ..config import get_settings
+from ..db import get_db
+from ..models import Notification, PushSubscription, User, utcnow
+from ..push import push_enabled, send_push
+from ..services import iso
+
+router = APIRouter(prefix="/api", tags=["notifications"])
+
+
+class SubKeys(BaseModel):
+    p256dh: str
+    auth: str
+
+
+class SubscriptionIn(BaseModel):
+    endpoint: str
+    keys: SubKeys
+
+
+class EndpointIn(BaseModel):
+    endpoint: str
+
+
+@router.get("/notifications")
+def inbox(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(Notification).where(Notification.user_id == user.id)
+                      .order_by(Notification.created_at.desc()).limit(60)).all()
+    return {
+        "unread": sum(1 for n in rows if n.read_at is None),
+        "items": [{"id": n.id, "kind": n.kind, "title": n.title, "body": n.body, "url": n.url,
+                   "read": n.read_at is not None, "created_at": iso(n.created_at)} for n in rows],
+    }
+
+
+@router.post("/notifications/read-all")
+def read_all(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    db.execute(update(Notification).where(Notification.user_id == user.id, Notification.read_at.is_(None))
+               .values(read_at=utcnow()))
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/push/public-key")
+def public_key():
+    return {"enabled": push_enabled(), "key": get_settings().vapid_public_key}
+
+
+@router.post("/push/subscribe")
+def subscribe(body: SubscriptionIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    sub = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == body.endpoint))
+    if sub:
+        sub.user_id, sub.p256dh, sub.auth = user.id, body.keys.p256dh, body.keys.auth
+    else:
+        db.add(PushSubscription(user_id=user.id, endpoint=body.endpoint, p256dh=body.keys.p256dh, auth=body.keys.auth))
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/push/unsubscribe")
+def unsubscribe(body: EndpointIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    sub = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == body.endpoint,
+                                                   PushSubscription.user_id == user.id))
+    if sub:
+        db.delete(sub)
+        db.commit()
+    return {"ok": True}
+
+
+@router.post("/push/test")
+def test_push(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if not push_enabled():
+        raise HTTPException(400, "Push is not set up on the server (VAPID keys missing)")
+    n = send_push(db, user.id, "خطة شغالة 👌", "الإشعارات واصلة تمام", "/settings", tag="test")
+    db.commit()
+    if n == 0:
+        raise HTTPException(400, "No device is subscribed yet. Turn on notifications from this phone first.")
+    return {"sent": n}

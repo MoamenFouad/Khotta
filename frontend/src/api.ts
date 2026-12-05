@@ -1,0 +1,144 @@
+export type Status = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done'
+export type Priority = 'low' | 'medium' | 'high' | 'urgent'
+
+export interface Me {
+  id: number
+  name: string
+  email: string
+  timezone: string
+  brief_hour: number
+  ai_auto_approve: boolean
+}
+
+export interface Person {
+  id: number
+  name: string
+  email: string
+  team_role: string
+  open: number
+  in_progress: number
+  overdue: number
+  due_this_week: number
+  hours: number
+}
+
+export interface Team {
+  team: { id: number; name: string; invite_code: string }
+  people: Person[]
+  unassigned: number
+}
+
+export interface Project {
+  id: number
+  name: string
+  description: string
+  color: string
+  deadline: string | null
+  status: 'active' | 'archived'
+  my_role: 'admin' | 'member' | null
+  members: { user_id: number; role: string }[]
+  task_count: number
+  done_count: number
+}
+
+export interface Task {
+  id: number
+  project_id: number
+  title: string
+  description: string
+  status: Status
+  priority: Priority
+  assignee_id: number | null
+  due_at: string | null
+  estimate_hours: number | null
+  position: number
+  created_by: number | null
+  depends_on: number[]
+  blocked: boolean
+  created_at: string
+  completed_at: string | null
+}
+
+export interface ProjectDetail {
+  project: Project
+  members: { id: number; name: string; email: string; role: string }[]
+  tasks: Task[]
+}
+
+export interface Notice {
+  id: number
+  kind: string
+  title: string
+  body: string
+  url: string
+  read: boolean
+  created_at: string
+}
+
+export interface Action {
+  id: number
+  tool: string
+  summary: string
+  status: 'pending' | 'done' | 'rejected' | 'failed'
+  result: string
+}
+
+export interface ChatMsg {
+  id: number
+  role: 'user' | 'assistant'
+  content: string
+  via_voice: boolean
+  created_at: string
+  actions: Action[]
+}
+
+const TOKEN_KEY = 'khotta.token'
+
+export const token = {
+  get: () => { try { return localStorage.getItem(TOKEN_KEY) } catch { return null } },
+  set: (t: string) => { try { localStorage.setItem(TOKEN_KEY, t) } catch { /* private mode */ } },
+  clear: () => { try { localStorage.removeItem(TOKEN_KEY) } catch { /* ignore */ } },
+}
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+let onUnauthorized: () => void = () => {}
+export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn }
+
+export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
+  const headers: Record<string, string> = {}
+  const t = token.get()
+  if (t) headers.Authorization = `Bearer ${t}`
+  let body: BodyInit | undefined
+  if (opts.form) body = opts.form
+  else if (opts.body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    body = JSON.stringify(opts.body)
+  }
+  let res: Response
+  try {
+    res = await fetch(path, { method: opts.method || (body ? 'POST' : 'GET'), headers, body })
+  } catch {
+    throw new ApiError(0, 'مفيش نت، اتأكد من الاتصال وجرب تاني')
+  }
+  if (res.status === 401 && t) {
+    token.clear()
+    onUnauthorized()
+  }
+  if (!res.ok) {
+    let msg = `حصلت مشكلة (${res.status})`
+    try {
+      const j = await res.json()
+      if (typeof j.detail === 'string') msg = j.detail
+      else if (Array.isArray(j.detail)) msg = 'البيانات ناقصة أو مش مظبوطة'
+    } catch { /* not json */ }
+    throw new ApiError(res.status, msg)
+  }
+  return res.json() as Promise<T>
+}

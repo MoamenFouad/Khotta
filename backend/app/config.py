@@ -1,0 +1,41 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_name: str = "Khotta"
+    # Postgres in production (Neon / Supabase), SQLite locally.
+    database_url: str = "sqlite:///./khotta.db"
+
+    # Auth
+    jwt_secret: str = "change-me-in-production-to-a-long-random-string"
+    jwt_days: int = 30
+    # People need this code to sign up. Keeps strangers out while it is just the team.
+    invite_code: str = "khotta"
+
+    # AI (any OpenAI-compatible provider; defaults to Groq free tier)
+    ai_api_key: str = ""
+    ai_base_url: str = "https://api.groq.com/openai/v1"
+    ai_chat_model: str = "openai/gpt-oss-120b"
+    ai_stt_model: str = "whisper-large-v3"
+
+    # Web push (generate with: python -m app.gen_vapid)
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = "mailto:admin@example.com"
+
+    # Scheduler
+    cron_secret: str = "change-me-too"
+    run_scheduler: bool = False  # in-process loop, useful locally or on an always-on host
+    default_timezone: str = "Africa/Cairo"
+
+    # Where the built frontend lives
+    frontend_dist: str = "../frontend/dist"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,213 @@
+import base64
+import os
+from datetime import timedelta
+
+os.environ["DATABASE_URL"] = "sqlite:///./test_khotta.db"
+os.environ["INVITE_CODE"] = "team-code"
+os.environ["CRON_SECRET"] = "cron"
+os.environ["AI_API_KEY"] = "test"
+
+if os.path.exists("test_khotta.db"):
+    os.remove("test_khotta.db")
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import ai  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import utcnow  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def c():
+    with TestClient(app) as client:
+        yield client
+
+
+def H(tok):
+    return {"Authorization": f"Bearer {tok}"}
+
+
+@pytest.fixture(scope="module")
+def team(c):
+    out = {}
+    for name in ("Mo", "Yassin", "Nour"):
+        r = c.post("/api/auth/register", json={"name": name, "email": f"{name.lower()}@x.com",
+                                               "password": "secret12", "invite_code": "team-code"})
+        assert r.status_code == 200, r.text
+        out[name] = {"token": r.json()["token"], "id": r.json()["user"]["id"]}
+    return out
+
+
+def test_wrong_invite_rejected(c):
+    r = c.post("/api/auth/register", json={"name": "X", "email": "x@x.com", "password": "secret12", "invite_code": "nope"})
+    assert r.status_code == 400
+
+
+def test_login_and_team(c, team):
+    r = c.post("/api/auth/login", json={"email": "MO@x.com", "password": "secret12"})
+    assert r.status_code == 200
+    r = c.get("/api/team", headers=H(team["Mo"]["token"]))
+    assert [p["name"] for p in r.json()["people"]] == ["Mo", "Nour", "Yassin"]
+
+
+def test_project_flow_and_permissions(c, team):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    r = c.post("/api/projects", headers=H(mo["token"]),
+               json={"name": "Guest Housing", "member_ids": [ya["id"], no["id"]]})
+    assert r.status_code == 200
+    pid = r.json()["id"]
+    assert r.json()["my_role"] == "admin"
+
+    # Yassin got notified that he was added
+    inbox = c.get("/api/notifications", headers=H(ya["token"])).json()
+    assert inbox["unread"] >= 1
+
+    # Member cannot edit project
+    r = c.patch(f"/api/projects/{pid}", headers=H(ya["token"]), json={"name": "hack"})
+    assert r.status_code == 403
+
+    # Tasks + dependency
+    a = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+               json={"title": "DB schema", "assignee_id": ya["id"]}).json()
+    b = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+               json={"title": "API endpoints", "assignee_id": no["id"], "depends_on": [a["id"]]}).json()
+    assert b["blocked"] is True
+    # Cycle is refused
+    r = c.post(f"/api/tasks/{a['id']}/dependencies", headers=H(mo["token"]), json={"depends_on_id": b["id"]})
+    assert r.status_code == 400
+
+    # Yassin moves his task through the pipeline -> admin gets review notification
+    c.patch(f"/api/tasks/{a['id']}", headers=H(ya["token"]), json={"status": "review"})
+    titles = [n["title"] for n in c.get("/api/notifications", headers=H(mo["token"])).json()["items"]]
+    assert "تاسك مستنية مراجعة" in titles
+
+    # Done -> Nour is unblocked
+    c.patch(f"/api/tasks/{a['id']}", headers=H(ya["token"]), json={"status": "done"})
+    titles = [n["title"] for n in c.get("/api/notifications", headers=H(no["token"])).json()["items"]]
+    assert "تقدر تبدأ دلوقتي" in titles
+    detail = c.get(f"/api/projects/{pid}", headers=H(no["token"])).json()
+    assert {t["title"]: t["blocked"] for t in detail["tasks"]}["API endpoints"] is False
+
+    # Assignee must be a project member
+    r = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Solo"})
+    solo = r.json()["id"]
+    r = c.post(f"/api/projects/{solo}/tasks", headers=H(mo["token"]), json={"title": "x", "assignee_id": ya["id"]})
+    assert r.status_code == 400
+    # Non-member cannot see project
+    assert c.get(f"/api/projects/{solo}", headers=H(ya["token"])).status_code == 403
+
+
+def test_scheduler_reminders_are_sent_once(c, team):
+    mo, ya = team["Mo"], team["Yassin"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Drone", "member_ids": [ya["id"]]}).json()["id"]
+    due = (utcnow() + timedelta(hours=1)).isoformat() + "Z"
+    c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]), json={"title": "SITL test", "assignee_id": ya["id"], "due_at": due})
+    r1 = c.post("/api/cron/tick?secret=cron").json()
+    r2 = c.post("/api/cron/tick?secret=cron").json()
+    assert r1["task_reminders"] >= 1
+    assert r2["task_reminders"] == 0
+    assert c.post("/api/cron/tick?secret=wrong").status_code == 403
+
+
+def _fake_llm(responses):
+    it = iter(responses)
+    return lambda messages, tools: next(it)
+
+
+def test_ai_proposes_then_user_approves(c, team, monkeypatch):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Compilers", "member_ids": [ya["id"], no["id"]]}).json()["id"]
+    plan = {"project_id": pid, "tasks": [
+        {"ref": "t1", "title": "Lexer", "assignee_id": ya["id"], "due_at": "2026-12-08T18:00:00+02:00"},
+        {"ref": "t2", "title": "Parser", "assignee_id": no["id"], "due_at": "2026-12-10", "depends_on_refs": ["t1"]},
+    ]}
+    import json as _j
+    monkeypatch.setattr(ai, "_chat_completion", _fake_llm([
+        {"content": "قسمتها كده", "tool_calls": [{"id": "c1", "type": "function",
+                                                   "function": {"name": "create_plan", "arguments": _j.dumps(plan)}}]},
+    ]))
+    r = c.post("/api/ai/chat", headers=H(mo["token"]), json={"text": "عايز اقسم مشروع الكومبايلرز"})
+    assert r.status_code == 200, r.text
+    msg = r.json()["assistant"]
+    assert msg["actions"][0]["status"] == "pending"
+    assert "Lexer" in msg["actions"][0]["summary"]
+    # Nothing created yet
+    assert c.get(f"/api/projects/{pid}", headers=H(mo["token"])).json()["tasks"] == []
+
+    r = c.post(f"/api/ai/messages/{msg['id']}/approve-all", headers=H(mo["token"]))
+    assert r.json()[0]["status"] == "done", r.json()
+    tasks = c.get(f"/api/projects/{pid}", headers=H(mo["token"])).json()["tasks"]
+    by = {t["title"]: t for t in tasks}
+    assert by["Parser"]["depends_on"] == [by["Lexer"]["id"]]
+    assert by["Lexer"]["due_at"] == "2026-12-08T16:00:00Z"  # Cairo +2 -> UTC
+    assert by["Parser"]["due_at"] == "2026-12-10T21:59:00Z"  # date only -> end of day local
+
+
+def test_ai_auto_approve_and_voice(c, team, monkeypatch):
+    mo = team["Mo"]
+    c.patch("/api/auth/me", headers=H(mo["token"]), json={"ai_auto_approve": True})
+    monkeypatch.setattr(ai, "transcribe", lambda *a, **k: "اعمل مشروع اسمه الشبكات")
+    monkeypatch.setattr(ai, "_chat_completion", _fake_llm([
+        {"content": None, "tool_calls": [{"id": "c1", "type": "function",
+                                          "function": {"name": "create_project", "arguments": '{"name": "Networks"}'}}]},
+        {"content": "عملت مشروع الشبكات"},
+    ]))
+    r = c.post("/api/ai/voice", headers=H(mo["token"]), files={"audio": ("v.m4a", b"0" * 2000, "audio/mp4")})
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["content"] == "اعمل مشروع اسمه الشبكات"
+    assert r.json()["assistant"]["actions"][0]["status"] == "done"
+    names = [p["name"] for p in c.get("/api/projects", headers=H(mo["token"])).json()]
+    assert "Networks" in names
+
+
+def test_ai_bad_action_fails_cleanly(c, team, monkeypatch):
+    mo = team["Mo"]
+    monkeypatch.setattr(ai, "_chat_completion", _fake_llm([
+        {"content": None, "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "update_task", "arguments": '{"task_id": 99999, "status": "done"}'}},
+            {"id": "c2", "type": "function", "function": {"name": "create_project", "arguments": '{"name": "Still works"}'}},
+        ]},
+        {"content": "واحدة منهم فشلت"},
+    ]))
+    r = c.post("/api/ai/chat", headers=H(mo["token"]), json={"text": "test"})
+    acts = r.json()["assistant"]["actions"]
+    assert [a["status"] for a in acts] == ["failed", "done"]
+
+
+def test_push_delivery(c, team, monkeypatch):
+    """Real VAPID signing + encryption, only the HTTP post is faked."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from app import push
+    from app.config import get_settings
+
+    def b64(b):
+        return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+    server = ec.generate_private_key(ec.SECP256R1())
+    s = get_settings()
+    monkeypatch.setattr(s, "vapid_private_key", b64(server.private_numbers().private_value.to_bytes(32, "big")))
+    monkeypatch.setattr(s, "vapid_public_key", b64(server.public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)))
+
+    client_key = ec.generate_private_key(ec.SECP256R1())
+    p256dh = b64(client_key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint))
+    auth = b64(os.urandom(16))
+    tok = team["Nour"]["token"]
+    c.post("/api/push/subscribe", headers=H(tok), json={"endpoint": "https://web.push.apple.com/abc", "keys": {"p256dh": p256dh, "auth": auth}})
+
+    posted = []
+
+    class Resp:
+        status_code = 201
+        text = ""
+        headers = {}
+
+    import requests
+    monkeypatch.setattr(requests, "post", lambda url, **kw: posted.append((url, kw)) or Resp())
+    r = c.post("/api/push/test", headers=H(tok))
+    assert r.status_code == 200, r.text
+    assert posted and posted[0][0] == "https://web.push.apple.com/abc"
+    assert posted[0][1]["headers"]["Authorization"].startswith("vapid t=")

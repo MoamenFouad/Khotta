@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: khotta
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false # paste the Neon connection string
+      - key: AI_API_KEY
+        sync: false # Groq API key
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false # mailto:your@email.com
+      - key: INVITE_CODE
+        sync: false # the code your team uses to sign up
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      - key: DEFAULT_TIMEZONE
+        value: Africa/Cairo

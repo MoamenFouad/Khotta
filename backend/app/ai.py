@@ -1,0 +1,460 @@
+"""The voice assistant: Egyptian Arabic speech -> text -> plan -> actions.
+
+Works with any OpenAI-compatible provider. Defaults to Groq's free tier
+(Whisper large v3 for speech, gpt-oss-120b for reasoning and tool calls).
+"""
+
+import json
+import logging
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from . import services as S
+from .config import get_settings
+from .models import ChatMessage, PendingAction, Project, Task, User, utcnow
+
+log = logging.getLogger("khotta.ai")
+
+WEEKDAYS_AR = ["الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت", "الحد"]
+PRIORITY_AR = {"low": "عادية", "medium": "متوسطة", "high": "مهمة", "urgent": "مستعجلة"}
+
+
+class AIError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+# ---------- provider calls ----------
+
+def _headers() -> dict:
+    key = get_settings().ai_api_key
+    if not key:
+        raise AIError(503, "المساعد مش متوصل لسه: ضيف AI_API_KEY في إعدادات السيرفر")
+    return {"Authorization": f"Bearer {key}"}
+
+
+def _raise_for(resp: httpx.Response):
+    if resp.status_code == 429:
+        raise AIError(429, "المساعد خلّص الحد المجاني للدقيقة دي، جرب كمان شوية")
+    if resp.status_code >= 400:
+        log.warning("AI provider error %s: %s", resp.status_code, resp.text[:500])
+        raise AIError(502, "المساعد مردش دلوقتي، جرب تاني")
+
+
+def transcribe(audio: bytes, filename: str, content_type: str, hint: str = "") -> str:
+    s = get_settings()
+    files = {"file": (filename or "voice.m4a", audio, content_type or "audio/mp4")}
+    data = {"model": s.ai_stt_model, "language": "ar", "response_format": "json", "temperature": "0"}
+    if hint:
+        data["prompt"] = hint[:800]
+    with httpx.Client(timeout=60) as c:
+        r = c.post(f"{s.ai_base_url}/audio/transcriptions", headers=_headers(), files=files, data=data)
+    _raise_for(r)
+    return (r.json().get("text") or "").strip()
+
+
+def _chat_completion(messages: list[dict], tools: list[dict] | None) -> dict:
+    s = get_settings()
+    body: dict = {"model": s.ai_chat_model, "messages": messages, "temperature": 0.3}
+    if tools:
+        body["tools"] = tools
+        body["tool_choice"] = "auto"
+    if s.ai_chat_model.startswith("openai/gpt-oss"):
+        body["reasoning_effort"] = "medium"
+    with httpx.Client(timeout=90) as c:
+        r = c.post(f"{s.ai_base_url}/chat/completions", headers=_headers(), json=body)
+    _raise_for(r)
+    return r.json()["choices"][0]["message"]
+
+
+# ---------- tools ----------
+
+_task_fields = {
+    "title": {"type": "string"},
+    "description": {"type": "string"},
+    "assignee_id": {"type": ["integer", "null"], "description": "user id from the team list"},
+    "due_at": {"type": ["string", "null"], "description": "ISO 8601 with the user's UTC offset, e.g. 2026-12-07T18:00:00+02:00"},
+    "priority": {"type": "string", "enum": ["low", "medium", "high", "urgent"]},
+    "estimate_hours": {"type": ["number", "null"]},
+}
+
+TOOLS = [
+    {"type": "function", "function": {
+        "name": "create_task",
+        "description": "Create one task in a project.",
+        "parameters": {"type": "object", "required": ["project_id", "title"], "properties": {
+            "project_id": {"type": "integer"},
+            **_task_fields,
+            "status": {"type": "string", "enum": ["backlog", "todo", "in_progress", "review", "done"]},
+            "depends_on": {"type": "array", "items": {"type": "integer"}, "description": "ids of existing tasks that must finish first"},
+        }}}},
+    {"type": "function", "function": {
+        "name": "create_plan",
+        "description": "Create several tasks at once (a plan) for one project, with dependencies between them. "
+                       "Use this when breaking work down. Give each task a short ref like 't1' and use refs in depends_on_refs.",
+        "parameters": {"type": "object", "required": ["project_id", "tasks"], "properties": {
+            "project_id": {"type": "integer"},
+            "tasks": {"type": "array", "items": {"type": "object", "required": ["ref", "title"], "properties": {
+                "ref": {"type": "string"},
+                **_task_fields,
+                "depends_on_refs": {"type": "array", "items": {"type": "string"}},
+                "depends_on": {"type": "array", "items": {"type": "integer"}, "description": "ids of existing tasks"},
+            }}},
+        }}}},
+    {"type": "function", "function": {
+        "name": "update_task",
+        "description": "Change a task: move it in the pipeline (status), reassign, reschedule, rename, change priority.",
+        "parameters": {"type": "object", "required": ["task_id"], "properties": {
+            "task_id": {"type": "integer"},
+            **_task_fields,
+            "status": {"type": "string", "enum": ["backlog", "todo", "in_progress", "review", "done"]},
+        }}}},
+    {"type": "function", "function": {
+        "name": "delete_task",
+        "description": "Delete a task. Only when the user clearly asks to delete or cancel it.",
+        "parameters": {"type": "object", "required": ["task_id"], "properties": {"task_id": {"type": "integer"}}}}},
+    {"type": "function", "function": {
+        "name": "add_dependency",
+        "description": "Make task_id wait until depends_on_id is done.",
+        "parameters": {"type": "object", "required": ["task_id", "depends_on_id"], "properties": {
+            "task_id": {"type": "integer"}, "depends_on_id": {"type": "integer"}}}}},
+    {"type": "function", "function": {
+        "name": "create_project",
+        "description": "Create a new project. The current user becomes its admin.",
+        "parameters": {"type": "object", "required": ["name"], "properties": {
+            "name": {"type": "string"},
+            "description": {"type": "string"},
+            "deadline": {"type": ["string", "null"], "description": "ISO 8601 with offset"},
+            "member_ids": {"type": "array", "items": {"type": "integer"}},
+        }}}},
+    {"type": "function", "function": {
+        "name": "update_project",
+        "description": "Rename a project, change its deadline or description, or archive it (status=archived).",
+        "parameters": {"type": "object", "required": ["project_id"], "properties": {
+            "project_id": {"type": "integer"},
+            "name": {"type": "string"},
+            "description": {"type": "string"},
+            "deadline": {"type": ["string", "null"]},
+            "status": {"type": "string", "enum": ["active", "archived"]},
+        }}}},
+]
+
+
+def _dt(value, tz: str):
+    """Model dates: ISO with offset preferred; a bare local time is read in the user's zone."""
+    if value in (None, ""):
+        return None
+    try:
+        d = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError as e:
+        raise S.ServiceError(400, f"تاريخ مش مفهوم: {value}") from e
+    if d.tzinfo is None:
+        if len(str(value)) <= 10:  # date only -> end of that day
+            d = d.replace(hour=23, minute=59)
+        d = d.replace(tzinfo=ZoneInfo(tz))
+    return d
+
+
+def _names(db: Session, user: User) -> dict[int, str]:
+    wid = S.workspace_id_for(db, user)
+    return {u.id: u.name for u in S.workspace_users(db, wid)}
+
+
+def _when(value, tz: str) -> str:
+    d = _dt(value, tz)
+    if not d:
+        return "من غير معاد"
+    d = d.astimezone(ZoneInfo(tz))
+    h = d.hour % 12 or 12
+    return f"{WEEKDAYS_AR[d.weekday()]} {d.day}/{d.month} الساعة {h}:{d.minute:02d} {'ص' if d.hour < 12 else 'م'}"
+
+
+def describe(db: Session, user: User, tool: str, args: dict) -> str:
+    """Human-readable Arabic line for an approval card."""
+    names = _names(db, user)
+    who = lambda uid: names.get(uid, "مش متعين") if uid else "مش متعين"  # noqa: E731
+    proj = lambda pid: (db.get(Project, pid).name if pid and db.get(Project, pid) else f"#{pid}")  # noqa: E731
+    task = lambda tid: (db.get(Task, tid).title if tid and db.get(Task, tid) else f"#{tid}")  # noqa: E731
+    tz = user.timezone
+    if tool == "create_task":
+        return f"تاسك جديدة في «{proj(args.get('project_id'))}»: «{args.get('title')}» ← {who(args.get('assignee_id'))}، {_when(args.get('due_at'), tz)}"
+    if tool == "create_plan":
+        lines = [f"خطة لـ«{proj(args.get('project_id'))}» ({len(args.get('tasks', []))} تاسك):"]
+        for t in args.get("tasks", []):
+            dep = f" (بعد {', '.join(t.get('depends_on_refs') or [])})" if t.get("depends_on_refs") else ""
+            lines.append(f"• [{t.get('ref')}] {t.get('title')} ← {who(t.get('assignee_id'))}، {_when(t.get('due_at'), tz)}{dep}")
+        return "\n".join(lines)
+    if tool == "update_task":
+        changes = []
+        if "status" in args:
+            changes.append(f"تتنقل لـ«{S.STATUS_AR.get(args['status'], args['status'])}»")
+        if "assignee_id" in args:
+            changes.append(f"تتعين لـ{who(args['assignee_id'])}")
+        if "due_at" in args:
+            changes.append(f"معادها يبقى {_when(args['due_at'], tz)}")
+        if "priority" in args:
+            changes.append(f"أولويتها {PRIORITY_AR.get(args['priority'], args['priority'])}")
+        if "title" in args:
+            changes.append(f"اسمها يبقى «{args['title']}»")
+        return f"«{task(args.get('task_id'))}»: " + ("، ".join(changes) or "تعديل")
+    if tool == "delete_task":
+        return f"مسح «{task(args.get('task_id'))}»"
+    if tool == "add_dependency":
+        return f"«{task(args.get('task_id'))}» تستنى «{task(args.get('depends_on_id'))}» تخلص"
+    if tool == "create_project":
+        members = "، ".join(who(i) for i in args.get("member_ids") or []) or "انت بس"
+        return f"مشروع جديد «{args.get('name')}» مع {members}، الديدلاين {_when(args.get('deadline'), tz)}"
+    if tool == "update_project":
+        return f"تعديل «{proj(args.get('project_id'))}»"
+    return tool
+
+
+_TASK_KEYS = ("title", "description", "assignee_id", "due_at", "priority", "estimate_hours", "status")
+
+
+def execute(db: Session, user: User, tool: str, args: dict) -> str:
+    """Run one tool through the same services the UI uses. Returns a short result string."""
+    tz = user.timezone
+    if tool == "create_task":
+        kw = {k: args[k] for k in _TASK_KEYS if k in args and args[k] is not None}
+        kw["due_at"] = _dt(args.get("due_at"), tz)
+        t = S.create_task(db, user, int(args["project_id"]), depends_on=args.get("depends_on") or [], **kw)
+        return f"created task #{t.id}"
+    if tool == "create_plan":
+        pid = int(args["project_id"])
+        refs: dict[str, int] = {}
+        items = args.get("tasks") or []
+        for item in items:
+            kw = {k: item[k] for k in _TASK_KEYS if k in item and item[k] is not None}
+            kw["due_at"] = _dt(item.get("due_at"), tz)
+            t = S.create_task(db, user, pid, depends_on=item.get("depends_on") or [], **kw)
+            refs[str(item.get("ref") or t.id)] = t.id
+        for item in items:
+            for r in item.get("depends_on_refs") or []:
+                if r in refs and str(item.get("ref")) in refs:
+                    S.add_dependency(db, user, refs[str(item["ref"])], refs[r])
+        return f"created tasks {list(refs.values())}"
+    if tool == "update_task":
+        fields = {k: args[k] for k in _TASK_KEYS if k in args}
+        if "due_at" in fields:
+            fields["due_at"] = _dt(fields["due_at"], tz)
+        t = S.update_task(db, user, int(args["task_id"]), **fields)
+        return f"updated task #{t.id}"
+    if tool == "delete_task":
+        S.delete_task(db, user, int(args["task_id"]))
+        return "deleted"
+    if tool == "add_dependency":
+        S.add_dependency(db, user, int(args["task_id"]), int(args["depends_on_id"]))
+        return "dependency added"
+    if tool == "create_project":
+        p = S.create_project(db, user, args.get("name", ""), args.get("description", ""),
+                             _dt(args.get("deadline"), tz), None, args.get("member_ids") or [])
+        return f"created project #{p.id}"
+    if tool == "update_project":
+        fields = {k: args[k] for k in ("name", "description", "deadline", "status") if k in args}
+        if "deadline" in fields:
+            fields["deadline"] = _dt(fields["deadline"], tz)
+        p = S.update_project(db, user, int(args["project_id"]), **fields)
+        return f"updated project #{p.id}"
+    raise S.ServiceError(400, f"Unknown action {tool}")
+
+
+# ---------- context ----------
+
+def build_context(db: Session, user: User) -> str:
+    tz = ZoneInfo(user.timezone)
+    now_local = datetime.now(tz)
+    names = _names(db, user)
+    lines = [
+        f"Now: {now_local.isoformat(timespec='minutes')} ({WEEKDAYS_AR[now_local.weekday()]}), timezone {user.timezone}.",
+        f"You are talking to: {user.name} (user id {user.id}).",
+        "Team: " + ", ".join(f"{n} (id {i})" for i, n in names.items()),
+        "",
+        "Projects this user is in:",
+    ]
+    now = utcnow()
+    load: dict[int, int] = {}
+    for p in S.user_projects(db, user):
+        role = S.project_role(db, p.id, user)
+        members = ", ".join(f"{names.get(m.user_id, m.user_id)}{'*' if m.role == 'admin' else ''}" for m in p.members)
+        dl = p.deadline.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz).isoformat(timespec="minutes") if p.deadline else "none"
+        lines.append(f"- Project {p.id} «{p.name}» deadline {dl}; members: {members} (* = admin); your role: {role}")
+        tasks = db.scalars(select(Task).where(Task.project_id == p.id).order_by(Task.status, Task.due_at)).all()
+        done = sum(1 for t in tasks if t.status == "done")
+        open_tasks = [t for t in tasks if t.status != "done"]
+        lines.append(f"  {done} done, {len(open_tasks)} open")
+        for t in open_tasks[:40]:
+            due = t.due_at.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz).isoformat(timespec="minutes") if t.due_at else "no due"
+            late = " OVERDUE" if t.due_at and t.due_at < now else ""
+            deps = S.dependencies_of(db, t.id)
+            dep = f" waits_for {deps}" if deps else ""
+            who = names.get(t.assignee_id, "unassigned") if t.assignee_id else "unassigned"
+            lines.append(f"  · task {t.id} [{t.status}] «{t.title}» → {who}; due {due}{late}; {t.priority}{dep}")
+            if t.assignee_id:
+                load[t.assignee_id] = load.get(t.assignee_id, 0) + 1
+    lines.append("")
+    lines.append("Open tasks per person (in these projects): " +
+                 ", ".join(f"{names.get(i, i)}: {load.get(i, 0)}" for i in names))
+    return "\n".join(lines)
+
+
+SYSTEM = """انت «خطة»، مساعد تخطيط لفريق صغير من طلبة هندسة كمبيوتر في مصر.
+بتتكلم مصري عادي، قصير وعملي، بالعربي (ممكن تسيب المصطلحات التقنية بالإنجليزي زي task و deadline و backend).
+
+شغلك:
+- تفهم المستخدم لما يشرح بصوته (الكلام جاي من تفريغ صوتي، فممكن يبقى فيه أخطاء إملائية أو كلام فرانكو، افهم المقصود).
+- تحوّل الكلام لـtasks واضحة، وتقسمها على الفريق بالعدل حسب الضغط اللي على كل واحد.
+- تحط مواعيد واقعية قبل الديدلاين بهامش أمان، وتحدد إيه لازم يخلص قبل إيه (dependencies).
+- تنفذ التغييرات بالـtools. لما المستخدم يشرح مشروع أو شغل كتير، استخدم create_plan مرة واحدة بدل tasks كتير منفصلة.
+- تقترح من نفسك: لو حد عليه ضغط كتير، لو فيه حاجة متأخرة، لو تاسك واقفة على تاسك تانية، لو الديدلاين قرب.
+
+قواعد:
+- استخدم الـids اللي في الـcontext بس، متألفش ids.
+- المواعيد بصيغة ISO بالـoffset بتاع المستخدم.
+- لو حاجة مش واضحة ومهمة (زي أنهي مشروع)، اسأل سؤال واحد قصير بدل ما تخمن.
+- بعد ما تقترح تغييرات، اكتب في سطرين إيه اللي هتعمله وليه. متكررش كل التفاصيل.
+- لو المستخدم بيسأل بس (مين عليه إيه، إيه المتأخر)، جاوب من الـcontext من غير tools.
+"""
+
+
+def _history(db: Session, user: User, limit: int = 10) -> list[dict]:
+    rows = db.scalars(select(ChatMessage).where(ChatMessage.user_id == user.id)
+                      .order_by(ChatMessage.id.desc()).limit(limit)).all()
+    return [{"role": m.role, "content": m.content} for m in reversed(rows)]
+
+
+def message_out(db: Session, m: ChatMessage) -> dict:
+    actions = db.scalars(select(PendingAction).where(PendingAction.message_id == m.id).order_by(PendingAction.id)).all()
+    return {"id": m.id, "role": m.role, "content": m.content, "via_voice": m.via_voice,
+            "created_at": S.iso(m.created_at),
+            "actions": [{"id": a.id, "tool": a.tool, "summary": a.summary, "status": a.status, "result": a.result}
+                        for a in actions]}
+
+
+def _parse_args(raw) -> dict:
+    if isinstance(raw, dict):
+        return raw
+    try:
+        return json.loads(raw or "{}")
+    except json.JSONDecodeError:
+        return {}
+
+
+def chat(db: Session, user: User, text: str, via_voice: bool = False) -> dict:
+    text = (text or "").strip()
+    if not text:
+        raise AIError(400, "مسمعتش حاجة، جرب تاني")
+
+    history = _history(db, user)
+    user_msg = ChatMessage(user_id=user.id, role="user", content=text, via_voice=via_voice)
+    db.add(user_msg)
+    db.flush()
+
+    messages = [
+        {"role": "system", "content": SYSTEM + "\n\nContext:\n" + build_context(db, user)},
+        *history,
+        {"role": "user", "content": text},
+    ]
+
+    reply = _chat_completion(messages, TOOLS)
+    calls = reply.get("tool_calls") or []
+    content = (reply.get("content") or "").strip()
+
+    assistant = ChatMessage(user_id=user.id, role="assistant", content="")
+    db.add(assistant)
+    db.flush()
+
+    if calls and user.ai_auto_approve:
+        messages.append({"role": "assistant", "content": content or None, "tool_calls": calls})
+        for call in calls:
+            fn = call["function"]["name"]
+            args = _parse_args(call["function"].get("arguments"))
+            action = PendingAction(user_id=user.id, message_id=assistant.id, tool=fn, args=args,
+                                   summary=_safe_describe(db, user, fn, args))
+            db.add(action)
+            result = _run_action(db, user, action)
+            messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
+        try:
+            final = _chat_completion(messages, None)
+            content = (final.get("content") or "").strip() or content
+        except AIError:
+            pass
+        content = content or "تمام، عملت التغييرات."
+    elif calls:
+        for call in calls:
+            fn = call["function"]["name"]
+            args = _parse_args(call["function"].get("arguments"))
+            db.add(PendingAction(user_id=user.id, message_id=assistant.id, tool=fn, args=args,
+                                 summary=_safe_describe(db, user, fn, args)))
+        content = content or "دي الحاجات اللي هعملها، وافق عليها لو تمام:"
+    content = content or "تمام."
+    assistant.content = content
+    db.commit()
+    return {"user": message_out(db, user_msg), "assistant": message_out(db, assistant)}
+
+
+def _safe_describe(db, user, fn, args) -> str:
+    try:
+        return describe(db, user, fn, args)
+    except Exception:
+        return fn
+
+
+def _run_action(db: Session, user: User, action: PendingAction) -> str:
+    """Execute inside a savepoint so one bad action cannot break the others."""
+    try:
+        with db.begin_nested():
+            res = execute(db, user, action.tool, action.args)
+        action.status, action.result = "done", res
+    except S.ServiceError as e:
+        action.status, action.result = "failed", e.message
+    except (KeyError, ValueError, TypeError) as e:
+        action.status, action.result = "failed", f"بيانات ناقصة: {e}"
+    return f"{action.status}: {action.result}"
+
+
+def approve(db: Session, user: User, action_id: int) -> PendingAction:
+    a = db.get(PendingAction, action_id)
+    if not a or a.user_id != user.id:
+        raise S.ServiceError(404, "Action not found")
+    if a.status == "pending":
+        _run_action(db, user, a)
+        db.commit()
+    return a
+
+
+def reject(db: Session, user: User, action_id: int) -> PendingAction:
+    a = db.get(PendingAction, action_id)
+    if not a or a.user_id != user.id:
+        raise S.ServiceError(404, "Action not found")
+    if a.status == "pending":
+        a.status = "rejected"
+        db.commit()
+    return a
+
+
+def suggestions(db: Session, user: User) -> str:
+    messages = [
+        {"role": "system", "content": SYSTEM + "\n\nContext:\n" + build_context(db, user)},
+        {"role": "user", "content": "بص على الشغل كله وقولي أهم ٣ حاجات أعملها أو أغيرها النهارده. كل واحدة في سطر، قصيرة."},
+    ]
+    return (_chat_completion(messages, None).get("content") or "").strip()
+
+
+def voice_hint(db: Session, user: User) -> str:
+    """Words Whisper should expect: names, project titles, common loanwords."""
+    names = list(_names(db, user).values())
+    projects = [p.name for p in S.user_projects(db, user)][:15]
+    return "، ".join(names + projects + ["تاسك", "ديدلاين", "بروجكت", "backend", "frontend", "review"])
+
+
+def expire_old_pending(db: Session, days: int = 7):
+    cutoff = utcnow() - timedelta(days=days)
+    for a in db.scalars(select(PendingAction).where(PendingAction.status == "pending", PendingAction.created_at < cutoff)):
+        a.status = "rejected"

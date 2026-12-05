@@ -1,0 +1,410 @@
+"""Business logic shared by the REST API and the AI assistant.
+
+Every write goes through here, so permissions, activity log and notifications
+behave the same whether you tap a button or say it out loud.
+"""
+
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .models import (
+    PRIORITIES,
+    TASK_STATUSES,
+    Activity,
+    Project,
+    ProjectMember,
+    Task,
+    TaskDependency,
+    User,
+    WorkspaceMember,
+    utcnow,
+)
+from .push import notify
+
+STATUS_AR = {
+    "backlog": "مؤجلة",
+    "todo": "هنعملها",
+    "in_progress": "شغالين فيها",
+    "review": "مراجعة",
+    "done": "خلصت",
+}
+
+
+class ServiceError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+# ---------- helpers ----------
+
+def iso(dt: datetime | None) -> str | None:
+    return dt.isoformat(timespec="seconds") + "Z" if dt else None
+
+
+def parse_dt(value) -> datetime | None:
+    """Accept ISO strings (with or without offset). Store as naive UTC."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        s = str(value).strip().replace("Z", "+00:00")
+        try:
+            dt = datetime.fromisoformat(s)
+        except ValueError as e:
+            raise ServiceError(400, f"Invalid date: {value}") from e
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
+
+
+def workspace_id_for(db: Session, user: User) -> int:
+    wid = db.scalar(select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == user.id))
+    if wid is None:
+        raise ServiceError(403, "You are not in a team yet")
+    return wid
+
+
+def workspace_users(db: Session, workspace_id: int) -> list[User]:
+    return list(
+        db.scalars(
+            select(User).join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+            .where(WorkspaceMember.workspace_id == workspace_id)
+            .order_by(User.name)
+        )
+    )
+
+
+def project_role(db: Session, project_id: int, user: User) -> str | None:
+    return db.scalar(
+        select(ProjectMember.role).where(ProjectMember.project_id == project_id, ProjectMember.user_id == user.id)
+    )
+
+
+def get_project(db: Session, project_id: int, user: User, admin: bool = False) -> Project:
+    project = db.get(Project, project_id)
+    if not project:
+        raise ServiceError(404, "Project not found")
+    role = project_role(db, project_id, user)
+    if role is None:
+        raise ServiceError(403, "You are not a member of this project")
+    if admin and role != "admin":
+        raise ServiceError(403, "Only the project admin can do this")
+    return project
+
+
+def get_task(db: Session, task_id: int, user: User) -> Task:
+    task = db.get(Task, task_id)
+    if not task:
+        raise ServiceError(404, "Task not found")
+    get_project(db, task.project_id, user)
+    return task
+
+
+def user_projects(db: Session, user: User, include_archived: bool = False) -> list[Project]:
+    q = (
+        select(Project).join(ProjectMember, ProjectMember.project_id == Project.id)
+        .where(ProjectMember.user_id == user.id)
+    )
+    if not include_archived:
+        q = q.where(Project.status == "active")
+    return list(db.scalars(q.order_by(Project.deadline.is_(None), Project.deadline, Project.id)))
+
+
+def project_member_ids(db: Session, project_id: int) -> list[int]:
+    return list(db.scalars(select(ProjectMember.user_id).where(ProjectMember.project_id == project_id)))
+
+
+def log_activity(db: Session, project_id: int, user: User | None, action: str, detail: str = "", task_id: int | None = None):
+    db.add(Activity(project_id=project_id, user_id=user.id if user else None, task_id=task_id, action=action, detail=detail))
+
+
+def dependencies_of(db: Session, task_id: int) -> list[int]:
+    return list(db.scalars(select(TaskDependency.depends_on_id).where(TaskDependency.task_id == task_id)))
+
+
+def is_blocked(db: Session, task: Task) -> bool:
+    deps = dependencies_of(db, task.id)
+    if not deps:
+        return False
+    open_count = db.scalar(
+        select(Task.id).where(Task.id.in_(deps), Task.status != "done").limit(1)
+    )
+    return open_count is not None
+
+
+# ---------- serializers ----------
+
+def task_out(db: Session, t: Task) -> dict:
+    deps = dependencies_of(db, t.id)
+    return {
+        "id": t.id,
+        "project_id": t.project_id,
+        "title": t.title,
+        "description": t.description,
+        "status": t.status,
+        "priority": t.priority,
+        "assignee_id": t.assignee_id,
+        "due_at": iso(t.due_at),
+        "estimate_hours": t.estimate_hours,
+        "position": t.position,
+        "created_by": t.created_by,
+        "depends_on": deps,
+        "blocked": is_blocked(db, t) if deps else False,
+        "created_at": iso(t.created_at),
+        "completed_at": iso(t.completed_at),
+    }
+
+
+def project_out(db: Session, p: Project, user: User) -> dict:
+    tasks = db.scalars(select(Task.status).where(Task.project_id == p.id)).all()
+    return {
+        "id": p.id,
+        "name": p.name,
+        "description": p.description,
+        "color": p.color,
+        "deadline": iso(p.deadline),
+        "status": p.status,
+        "my_role": project_role(db, p.id, user),
+        "members": [{"user_id": m.user_id, "role": m.role} for m in p.members],
+        "task_count": len(tasks),
+        "done_count": sum(1 for s in tasks if s == "done"),
+    }
+
+
+def user_out(u: User) -> dict:
+    return {"id": u.id, "name": u.name, "email": u.email}
+
+
+# ---------- projects ----------
+
+def create_project(db: Session, user: User, name: str, description: str = "", deadline=None,
+                   color: str | None = None, member_ids: list[int] | None = None) -> Project:
+    name = (name or "").strip()
+    if not name:
+        raise ServiceError(400, "Project needs a name")
+    wid = workspace_id_for(db, user)
+    p = Project(workspace_id=wid, name=name, description=description or "", deadline=parse_dt(deadline),
+                color=color or "#2D5BFF", created_by=user.id)
+    db.add(p)
+    db.flush()
+    db.add(ProjectMember(project_id=p.id, user_id=user.id, role="admin"))
+    team_ids = {u.id for u in workspace_users(db, wid)}
+    for uid in set(member_ids or []):
+        if uid != user.id and uid in team_ids:
+            db.add(ProjectMember(project_id=p.id, user_id=uid, role="member"))
+            notify(db, uid, "project_added", "اتضافت لمشروع جديد", f"{user.name} ضافك على «{p.name}»", f"/projects/{p.id}")
+    log_activity(db, p.id, user, "project_created", p.name)
+    db.flush()
+    db.refresh(p)
+    return p
+
+
+def update_project(db: Session, user: User, project_id: int, **fields) -> Project:
+    p = get_project(db, project_id, user, admin=True)
+    if "name" in fields and fields["name"] is not None:
+        if not fields["name"].strip():
+            raise ServiceError(400, "Project needs a name")
+        p.name = fields["name"].strip()
+    if "description" in fields and fields["description"] is not None:
+        p.description = fields["description"]
+    if "color" in fields and fields["color"]:
+        p.color = fields["color"]
+    if "deadline" in fields:
+        p.deadline = parse_dt(fields["deadline"])
+    if "status" in fields and fields["status"] in ("active", "archived"):
+        p.status = fields["status"]
+    log_activity(db, p.id, user, "project_updated")
+    return p
+
+
+def set_member(db: Session, user: User, project_id: int, member_id: int, role: str = "member") -> None:
+    p = get_project(db, project_id, user, admin=True)
+    if role not in ("admin", "member"):
+        raise ServiceError(400, "Role must be admin or member")
+    team_ids = {u.id for u in workspace_users(db, p.workspace_id)}
+    if member_id not in team_ids:
+        raise ServiceError(400, "That person is not in your team")
+    m = db.get(ProjectMember, (project_id, member_id))
+    if m:
+        if m.role == "admin" and role == "member":
+            admins = db.scalars(select(ProjectMember).where(ProjectMember.project_id == project_id, ProjectMember.role == "admin")).all()
+            if len(admins) <= 1:
+                raise ServiceError(400, "A project needs at least one admin")
+        m.role = role
+    else:
+        db.add(ProjectMember(project_id=project_id, user_id=member_id, role=role))
+        if member_id != user.id:
+            notify(db, member_id, "project_added", "اتضافت لمشروع", f"{user.name} ضافك على «{p.name}»", f"/projects/{p.id}")
+    log_activity(db, project_id, user, "member_set", f"{member_id}:{role}")
+
+
+def remove_member(db: Session, user: User, project_id: int, member_id: int) -> None:
+    get_project(db, project_id, user, admin=True)
+    m = db.get(ProjectMember, (project_id, member_id))
+    if not m:
+        return
+    if m.role == "admin":
+        admins = db.scalars(select(ProjectMember).where(ProjectMember.project_id == project_id, ProjectMember.role == "admin")).all()
+        if len(admins) <= 1:
+            raise ServiceError(400, "A project needs at least one admin")
+    db.delete(m)
+    for t in db.scalars(select(Task).where(Task.project_id == project_id, Task.assignee_id == member_id)):
+        t.assignee_id = None
+    log_activity(db, project_id, user, "member_removed", str(member_id))
+
+
+# ---------- tasks ----------
+
+def _check_assignee(db: Session, project_id: int, assignee_id: int | None):
+    if assignee_id is None:
+        return
+    if assignee_id not in project_member_ids(db, project_id):
+        raise ServiceError(400, "The assignee must be a member of the project")
+
+
+def _notify_assigned(db: Session, actor: User, task: Task):
+    if task.assignee_id and task.assignee_id != actor.id:
+        project = db.get(Project, task.project_id)
+        notify(db, task.assignee_id, "task_assigned", "اتعينتلك تاسك",
+               f"{actor.name}: «{task.title}» في {project.name}", f"/projects/{task.project_id}?task={task.id}")
+
+
+def create_task(db: Session, user: User, project_id: int, title: str, description: str = "",
+                assignee_id: int | None = None, due_at=None, priority: str = "medium",
+                status: str = "todo", estimate_hours: float | None = None,
+                depends_on: list[int] | None = None) -> Task:
+    get_project(db, project_id, user)
+    title = (title or "").strip()
+    if not title:
+        raise ServiceError(400, "Task needs a title")
+    if status not in TASK_STATUSES:
+        raise ServiceError(400, f"Status must be one of {TASK_STATUSES}")
+    if priority not in PRIORITIES:
+        raise ServiceError(400, f"Priority must be one of {PRIORITIES}")
+    _check_assignee(db, project_id, assignee_id)
+    last = db.scalar(select(Task.position).where(Task.project_id == project_id, Task.status == status)
+                     .order_by(Task.position.desc()).limit(1)) or 0
+    t = Task(project_id=project_id, title=title, description=description or "", assignee_id=assignee_id,
+             due_at=parse_dt(due_at), priority=priority, status=status, estimate_hours=estimate_hours,
+             position=last + 1, created_by=user.id, completed_at=utcnow() if status == "done" else None)
+    db.add(t)
+    db.flush()
+    for dep in depends_on or []:
+        add_dependency(db, user, t.id, int(dep))
+    log_activity(db, project_id, user, "task_created", t.title, t.id)
+    _notify_assigned(db, user, t)
+    return t
+
+
+def update_task(db: Session, user: User, task_id: int, **fields) -> Task:
+    t = get_task(db, task_id, user)
+    project = db.get(Project, t.project_id)
+    old_status, old_assignee = t.status, t.assignee_id
+
+    if fields.get("title") is not None:
+        if not fields["title"].strip():
+            raise ServiceError(400, "Task needs a title")
+        t.title = fields["title"].strip()
+    if fields.get("description") is not None:
+        t.description = fields["description"]
+    if fields.get("priority") is not None:
+        if fields["priority"] not in PRIORITIES:
+            raise ServiceError(400, f"Priority must be one of {PRIORITIES}")
+        t.priority = fields["priority"]
+    if "assignee_id" in fields:
+        _check_assignee(db, t.project_id, fields["assignee_id"])
+        t.assignee_id = fields["assignee_id"]
+    if "due_at" in fields:
+        t.due_at = parse_dt(fields["due_at"])
+    if "estimate_hours" in fields:
+        t.estimate_hours = fields["estimate_hours"]
+    if fields.get("position") is not None:
+        t.position = float(fields["position"])
+    if fields.get("status") is not None:
+        st = fields["status"]
+        if st not in TASK_STATUSES:
+            raise ServiceError(400, f"Status must be one of {TASK_STATUSES}")
+        t.status = st
+        t.completed_at = utcnow() if st == "done" else None
+    db.flush()
+
+    if t.assignee_id != old_assignee:
+        _notify_assigned(db, user, t)
+        log_activity(db, t.project_id, user, "task_assigned", str(t.assignee_id), t.id)
+
+    if t.status != old_status:
+        log_activity(db, t.project_id, user, "task_moved", f"{old_status}->{t.status}", t.id)
+        if t.status == "review":
+            admins = db.scalars(select(ProjectMember.user_id).where(
+                ProjectMember.project_id == t.project_id, ProjectMember.role == "admin")).all()
+            for aid in admins:
+                if aid != user.id:
+                    notify(db, aid, "task_review", "تاسك مستنية مراجعة",
+                           f"{user.name} خلص «{t.title}» ومستني رأيك", f"/projects/{t.project_id}?task={t.id}")
+        if t.status == "done":
+            _notify_unblocked(db, user, t, project)
+            if t.created_by and t.created_by not in (user.id, t.assignee_id):
+                notify(db, t.created_by, "task_done", "تاسك خلصت", f"{user.name} خلص «{t.title}»",
+                       f"/projects/{t.project_id}?task={t.id}")
+    return t
+
+
+def _notify_unblocked(db: Session, actor: User, done_task: Task, project: Project):
+    waiting_ids = db.scalars(select(TaskDependency.task_id).where(TaskDependency.depends_on_id == done_task.id)).all()
+    for wid in waiting_ids:
+        w = db.get(Task, wid)
+        if not w or w.status == "done" or is_blocked(db, w):
+            continue
+        if w.assignee_id:
+            notify(db, w.assignee_id, "task_unblocked", "تقدر تبدأ دلوقتي",
+                   f"«{done_task.title}» خلصت، فـ«{w.title}» بقت متاحة", f"/projects/{project.id}?task={w.id}")
+
+
+def delete_task(db: Session, user: User, task_id: int) -> None:
+    t = get_task(db, task_id, user)
+    role = project_role(db, t.project_id, user)
+    if role != "admin" and t.created_by != user.id:
+        raise ServiceError(403, "Only the project admin or the person who created the task can delete it")
+    log_activity(db, t.project_id, user, "task_deleted", t.title)
+    db.delete(t)
+
+
+def _would_cycle(db: Session, task_id: int, depends_on_id: int) -> bool:
+    # Does depends_on_id (transitively) depend on task_id already?
+    stack, seen = [depends_on_id], set()
+    while stack:
+        cur = stack.pop()
+        if cur == task_id:
+            return True
+        if cur in seen:
+            continue
+        seen.add(cur)
+        stack.extend(dependencies_of(db, cur))
+    return False
+
+
+def add_dependency(db: Session, user: User, task_id: int, depends_on_id: int) -> None:
+    t = get_task(db, task_id, user)
+    d = get_task(db, depends_on_id, user)
+    if t.id == d.id:
+        raise ServiceError(400, "A task cannot depend on itself")
+    if t.project_id != d.project_id:
+        raise ServiceError(400, "Dependencies must be in the same project")
+    if db.get(TaskDependency, (t.id, d.id)):
+        return
+    if _would_cycle(db, t.id, d.id):
+        raise ServiceError(400, "That would make a loop: these tasks would wait on each other forever")
+    db.add(TaskDependency(task_id=t.id, depends_on_id=d.id))
+    db.flush()
+
+
+def remove_dependency(db: Session, user: User, task_id: int, depends_on_id: int) -> None:
+    get_task(db, task_id, user)
+    dep = db.get(TaskDependency, (task_id, depends_on_id))
+    if dep:
+        db.delete(dep)

@@ -1,0 +1,53 @@
+import { api } from './api'
+
+function urlBase64ToUint8Array(base64: string) {
+  const padding = '='.repeat((4 - (base64.length % 4)) % 4)
+  const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'))
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)))
+}
+
+export function pushSupported() {
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+}
+
+export function pushPermission(): NotificationPermission | 'unsupported' {
+  return pushSupported() ? Notification.permission : 'unsupported'
+}
+
+export async function registerSW() {
+  if (!('serviceWorker' in navigator)) return null
+  try {
+    return await navigator.serviceWorker.register('/sw.js')
+  } catch {
+    return null
+  }
+}
+
+/** Must be called from a tap (iOS requires a user gesture). */
+export async function enablePush(): Promise<string> {
+  if (!pushSupported()) throw new Error('الإشعارات محتاجة تفتح الأبلكيشن من الأيقونة على الشاشة الرئيسية')
+  const { enabled, key } = await api<{ enabled: boolean; key: string }>('/api/push/public-key')
+  if (!enabled) throw new Error('الإشعارات لسه مش متظبطة على السيرفر')
+  const perm = await Notification.requestPermission()
+  if (perm !== 'granted') throw new Error('محتاج توافق على الإشعارات من إعدادات الآيفون')
+  const reg = (await navigator.serviceWorker.getRegistration()) || (await registerSW())
+  if (!reg) throw new Error('مقدرتش أشغل الإشعارات على الجهاز ده')
+  await navigator.serviceWorker.ready
+  let sub = await reg.pushManager.getSubscription()
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key) })
+  }
+  await api('/api/push/subscribe', { body: sub.toJSON() })
+  return 'الإشعارات اشتغلت'
+}
+
+export async function isSubscribed() {
+  if (!pushSupported() || Notification.permission !== 'granted') return false
+  const reg = await navigator.serviceWorker.getRegistration()
+  return !!(reg && (await reg.pushManager.getSubscription()))
+}
+
+export function clearBadge() {
+  const n = navigator as unknown as { clearAppBadge?: () => Promise<void> }
+  n.clearAppBadge?.().catch(() => {})
+}
