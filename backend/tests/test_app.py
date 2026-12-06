@@ -592,7 +592,7 @@ def test_roasts_are_opt_in_rate_limited_and_automatic(c, team, monkeypatch):
     r = c.post(f"/api/team/{ya['id']}/roast", headers=H(mo["token"]))
     assert r.status_code == 200 and "Yassin" in r.json()["text"]
     notes = c.get("/api/notifications", headers=H(ya["token"])).json()["items"]
-    assert notes[0]["title"].endswith("roasted you 🔥")
+    assert notes[0]["title"] == "🔥 Mo"
     # Once every few hours per pair
     assert c.post(f"/api/team/{ya['id']}/roast", headers=H(mo["token"])).status_code == 429
     assert c.patch("/api/auth/me", headers=H(ya["token"]), json={"roast_level": "nuclear"}).status_code == 400
@@ -616,7 +616,14 @@ def test_roasts_are_opt_in_rate_limited_and_automatic(c, team, monkeypatch):
             roast.last_active(db, ya["id"]) > utcnow() - timedelta(minutes=5)
 
 
-def test_stock_roasts_fill_in_the_blanks():
+def test_stock_roasts_fill_in_the_blanks(monkeypatch):
     from app import roast
-    text = roast.write_roast("Nour Atef", "Write the SRS", 60, False, "mild")
-    assert "Nour" in text and "Write the SRS" in text and "Atef" not in text
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "ai_api_key", "")  # no model: stock roasts only
+    for level in ("mild", "spicy"):
+        for _ in range(20):
+            text = roast.write_roast("Nour Atef", "Write the SRS", 60, False, level)
+            assert "Nour" in text and "Write the SRS" in text and "Atef" not in text
+            assert len(text) <= 90, text
+    for line in roast.FALLBACK["mild"] + roast.FALLBACK["spicy"]:
+        assert not any(b in line.lower() for b in roast.BANNED)
