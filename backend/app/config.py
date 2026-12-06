@@ -21,8 +21,6 @@ class Settings(BaseSettings):
     ai_base_url: str = "https://api.groq.com/openai/v1"
     ai_chat_model: str = "openai/gpt-oss-120b"
     ai_stt_model: str = "whisper-large-v3"
-    # Writes roasts. The big model writes much better Franko; roasts are rare, so it barely touches the limit.
-    ai_roast_model: str = "openai/gpt-oss-120b"
     # The project designer: same strong model with more thinking, and a backup with its own rate limit
     ai_plan_model: str = "openai/gpt-oss-120b"
     ai_plan_fallback_model: str = "qwen/qwen3.8-27b"

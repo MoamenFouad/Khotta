@@ -12,60 +12,17 @@ import random
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .config import get_settings
 from .models import Activity, ReminderLog, Task, TaskComment, User, utcnow
 from .push import notify
+from .roast_lines import MILD, OVERDUE, SOON, SPICY
 
 log = logging.getLogger("khotta.roast")
 
 IDLE_HOURS = 48
 IDLE_HOURS_OVERDUE = 24
-
-STYLE = """You text like an Egyptian university student on WhatsApp: Egyptian Arabic in Franko, all lowercase.
-Write ONE short roast to a friend who's ignoring a task. Dry and deadpan, like a real friend, not a comedian.
-
-How this person's friends write Franko (copy this spelling exactly):
-- numbers for sounds: 3 = ع, 7 = ح, 2 = ء or ق, 5 = خ. Example words: 3ayz, ba2a, 7aga, 2olly, 5alas, sa7y, ma3ana
-- short forms, few vowels: nta (not enta), msh, bs, lw, w, keda, eh, fen, ya3ny, delwa2ty, lessa, 5alas, yalla
-- verbs like they're said: bt3ml, hat5ls, mstneek, nset, faker, 3amel
-- English task names and tech words stay in English
-
-Rules:
-- Max 90 characters. One line. 1 or 2 emojis at most, at the end.
-- Mention the task name. Say how long it's been if it's long.
-- No forced jokes, puns or metaphors. No "ya basha", no "DND mode", no "bug" jokes, no "deadline is coming".
-- About the work only. Never looks, body, family, religion, money or grades.
-- Mild: a light nudge. Spicy: blunter, a bit savage.
-- Output only the text. No quotes, no Arabic letters.
-
-Examples (spicy):
-{name} 'Build the API' ba2alo yomen mstneek. nta 3ayesh? 💀
-{name} lw nset 'Write the SRS' fa ana bfakrak a hoh 🗿
-3 ayam mfeesh 7aga mnk ya {name}. 'ERD' msh hy5ls nafso 😐
-Examples (mild):
-{name} eh el akhbar m3 'Login UI'? 👀
-ya {name} 'Unit tests' mstneek, 7etta soghayara tkfy 🙏"""
-
-BANNED = ("ya basha", "dnd", "na2aba", "bug", "resign", "deadline gayy", "\"")
-
-FALLBACK = {
-    "mild": [
-        "{name} eh el akhbar m3 '{task}'? 👀",
-        "ya {name} '{task}' mstneek, 7etta soghayara tkfy 🙏",
-        "{name} faker '{task}'? 3ayzeen update bs 👀",
-    ],
-    "spicy": [
-        "{name} '{task}' ba2alo {idle} mstneek. nta 3ayesh? 💀",
-        "{idle} mfeesh 7aga mnk ya {name}. '{task}' msh hy5ls nafso 😐",
-        "{name} lw nset '{task}' fa ana bfakrak a hoh 🗿",
-        "ya {name} '{task}' lessa zy ma howa. yalla ba2a ⏰",
-    ],
-}
-
 
 def _idle_text(hours: float) -> str:
     days = int(hours // 24)
@@ -97,29 +54,29 @@ def worst_task(db: Session, user_id: int, now: datetime) -> Task | None:
     return sorted(tasks, key=lambda t: t.due_at)[0]
 
 
-def write_roast(name: str, task: str, idle_hours: float, overdue: bool, level: str, by: str | None = None) -> str:
+_last: dict[str, set[str]] = {}  # recently used lines per person, so they don't repeat
+
+
+def write_roast(name: str, task: str, idle_hours: float, overdue: bool, level: str, by: str | None = None,
+                due_in_hours: float | None = None) -> str:
+    """Pick a hand-written roast that fits: overdue, due soon, or just quiet. No repeats until the pool runs out."""
     first = name.split()[0]
-    s = get_settings()
-    if s.ai_api_key:
-        situation = (f"Name: {first}. Ignored task: '{task}'. Quiet for {_idle_text(idle_hours)}. "
-                     f"{'The task is already overdue.' if overdue else 'The deadline is close.'} Level: {level}."
-                     + (f" Their teammate {by.split()[0]} asked for this roast." if by else ""))
-        try:
-            with httpx.Client(timeout=20) as c:
-                r = c.post(f"{s.ai_base_url}/chat/completions", headers={"Authorization": f"Bearer {s.ai_api_key}"}, json={
-                    "model": s.ai_roast_model, "temperature": 0.8, "max_completion_tokens": 600,
-                    **({"reasoning_effort": "low"} if s.ai_roast_model.startswith("openai/gpt-oss") else {}),
-                    "messages": [{"role": "system", "content": STYLE.replace("{name}", first)},
-                                 {"role": "user", "content": situation}]})
-            if r.status_code < 400:
-                text = (r.json()["choices"][0]["message"].get("content") or "").strip().strip('"').strip("'").splitlines()[0].strip()
-                arabic = any("\u0600" <= ch <= "\u06ff" for ch in text)
-                if 10 < len(text) <= 110 and not arabic and not any(b in text.lower() for b in BANNED):
-                    return text
-        except (httpx.HTTPError, KeyError, ValueError):
-            log.info("roast model unavailable, using a stock roast")
-    line = random.choice(FALLBACK["spicy" if level == "spicy" else "mild"])
-    short = task if len(task) <= 32 else task[:30].rstrip() + "…"
+    if level == "spicy":
+        if overdue:
+            pool = OVERDUE + SPICY[:8]
+        elif due_in_hours is not None and due_in_hours <= 36:
+            pool = SOON + SPICY[:8]
+        else:
+            pool = SPICY
+    else:
+        pool = MILD
+    used = _last.setdefault(first.lower(), set())
+    fresh = [line for line in pool if line not in used] or pool
+    if len(fresh) == len(pool):
+        used.clear()
+    line = random.choice(fresh)
+    used.add(line)
+    short = task if len(task) <= 28 else task[:26].rstrip() + "…"
     return line.format(name=first, task=short, idle=_idle_text(idle_hours))
 
 
@@ -145,7 +102,8 @@ def auto_roasts(db: Session, now: datetime) -> int:
         if db.scalar(select(ReminderLog.id).where(ReminderLog.key == key)):
             continue
         db.add(ReminderLog(key=key))
-        text = write_roast(u.name, task.title, idle, overdue, u.roast_level or "spicy")
+        text = write_roast(u.name, task.title, idle, overdue, u.roast_level or "spicy",
+                           due_in_hours=(task.due_at - now).total_seconds() / 3600)
         notify(db, u.id, "roast", "🔥", text, f"/projects/{task.project_id}?task={task.id}")
         sent += 1
     return sent
@@ -167,7 +125,8 @@ def manual_roast(db: Session, sender: User, target: User, now: datetime | None =
     seen = last_active(db, target.id) or task.created_at
     idle = max(1.0, (now - seen).total_seconds() / 3600)
     db.add(ReminderLog(key=key))
-    text = write_roast(target.name, task.title, idle, task.due_at < now, target.roast_level or "spicy", by=sender.name)
+    text = write_roast(target.name, task.title, idle, task.due_at < now, target.roast_level or "spicy", by=sender.name,
+                       due_in_hours=(task.due_at - now).total_seconds() / 3600)
     title = "🔥" if sender.id == target.id else f"🔥 {sender.name.split()[0]}"
     notify(db, target.id, "roast", title, text, f"/projects/{task.project_id}?task={task.id}")
     return text

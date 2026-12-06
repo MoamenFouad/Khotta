@@ -622,14 +622,16 @@ def test_roasts_are_opt_in_rate_limited_and_automatic(c, team, monkeypatch):
             roast.last_active(db, ya["id"]) > utcnow() - timedelta(minutes=5)
 
 
-def test_stock_roasts_fill_in_the_blanks(monkeypatch):
-    from app import roast
-    from app.config import get_settings
-    monkeypatch.setattr(get_settings(), "ai_api_key", "")  # no model: stock roasts only
-    for level in ("mild", "spicy"):
-        for _ in range(20):
-            text = roast.write_roast("Nour Atef", "Write the SRS", 60, False, level)
-            assert "Nour" in text and "Write the SRS" in text and "Atef" not in text
-            assert len(text) <= 90, text
-    for line in roast.FALLBACK["mild"] + roast.FALLBACK["spicy"]:
-        assert not any(b in line.lower() for b in roast.BANNED)
+def test_stock_roasts_fill_in_the_blanks():
+    from app import roast, roast_lines
+    seen = set()
+    for _ in range(len(roast_lines.SPICY)):
+        text = roast.write_roast("Nour Atef", "Write the SRS", 60, False, "spicy")
+        assert "Nour" in text and "Atef" not in text and "{" not in text
+        seen.add(text)
+    assert len(seen) == len(roast_lines.SPICY)  # no repeats until the pool runs out
+    for pool in (roast_lines.SPICY, roast_lines.OVERDUE, roast_lines.SOON, roast_lines.MILD):
+        for line in pool:
+            text = line.format(name="Yassin", task="Build the booking API…", idle="3 ayam")
+            assert len(text) <= 100, text
+            assert not any("\u0600" <= ch <= "\u06ff" for ch in text)
