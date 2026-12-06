@@ -508,3 +508,10 @@ h1, h2, h3, p { margin: 0; }
 .dl-bar { height: 4px; border-radius: 2px; background: #E5E5EA; overflow: hidden; }
 .dl-bar i { display: block; height: 100%; border-radius: 2px; }
 .dl-sub { font-size: 13px; color: var(--label2); }
+
+/* Formatted assistant replies */
+.bubble.rich { white-space: normal; display: flex; flex-direction: column; gap: 6px; }
+.bubble.rich p { margin: 0; }
+.bubble.rich .rich-h { font-weight: 600; }
+.bubble.rich ul, .bubble.rich ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
+.bubble.rich code { font-family: ui-monospace, Menlo, monospace; font-size: 15px; background: rgba(0,0,0,.06); padding: 0 4px; border-radius: 4px; }

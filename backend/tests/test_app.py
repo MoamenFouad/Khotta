@@ -635,3 +635,10 @@ def test_stock_roasts_fill_in_the_blanks():
             text = line.format(name="Yassin", task="Build the booking API…", idle="3 ayam")
             assert len(text) <= 100, text
             assert not any("\u0600" <= ch <= "\u06ff" for ch in text)
+
+
+
+def test_replies_are_made_phone_friendly():
+    out = ai.tidy("**Plan**\n\n| Day | Mo | Nour |\n|---|---|---|\n| Sun | Onboarding<br>Connectors | - |\nOk<br>bye")
+    assert "|" not in out and "<br" not in out
+    assert "**Sun**\n- Mo: Onboarding\n- Mo: Connectors" in out and "Ok\nbye" in out

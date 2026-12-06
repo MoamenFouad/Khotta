@@ -555,6 +555,9 @@ Rules:
 - Dates are ISO 8601 with the user's UTC offset.
 - If something important is unclear (the deadline, which project, what the deliverable is), ask one short question instead of guessing.
 - After proposing changes, say in 2 or 3 short sentences what you'll do: the critical chain, who carries what, and the main risk.
+- Your replies show in a chat bubble on a phone. Keep them short. Never use tables, HTML or code blocks.
+  For a schedule or a list, use one short line per item ("- Sun: Mo finishes onboarding (2h)"), grouped under a bold
+  day or person. Use **bold** sparingly. Don't repeat task ids to the user.
 - If the user is only asking (who has what, what is late, what to do next), answer from the context without tools.
   Use the forecast lines to warn about the critical path and tasks likely to slip.
 - {language_rule}
@@ -693,10 +696,41 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False, attachment
             db.add(PendingAction(user_id=user.id, message_id=assistant.id, tool=fn, args=args,
                                  summary=_safe_describe(db, user, fn, args)))
         content = content or "Here's what I'd change. Approve what looks right:"
-    content = content or "OK."
+    content = tidy(content) or "OK."
     assistant.content = content
     db.commit()
     return {"user": message_out(db, user_msg), "assistant": message_out(db, assistant)}
+
+
+def tidy(text: str) -> str:
+    """Make a reply phone-friendly even if the model ignored the rules: no HTML breaks, no tables."""
+    br = re.compile(r"<br\s*/?>", re.I)
+    lines: list[str] = []
+    for line in (text or "").splitlines():
+        # Table rows keep their breaks (split per cell below); elsewhere a break is a new line.
+        lines += [line] if line.strip().startswith("|") else br.sub("\n", line).split("\n")
+    out, header = [], None
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("|"):
+            cells = [c.strip() for c in stripped.strip("|").split("|")]
+            if all(re.fullmatch(r":?-{2,}:?", c) or not c for c in cells):
+                continue
+            if header is None:
+                header = cells
+                continue
+            # One row becomes a bold title and a bullet per item in the other cells.
+            out.append(br.sub(" ", cells[0]) if cells[0].startswith("**") else f"**{br.sub(' ', cells[0])}**")
+            for i, cell in enumerate(cells[1:], start=1):
+                who = re.sub(r"[(].*?[)]", "", header[i]).strip() if i < len(header) else ""
+                for item in re.split(r"<br\s*/?>|•", cell, flags=re.I):
+                    item = item.strip()
+                    if item and item not in ("-", "–"):
+                        out.append(f"- {who}: {item}" if who else f"- {item}")
+            continue
+        header = None
+        out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
 
 
 def _check_calls(db: Session, user: User, calls: list[dict]) -> list[str]:

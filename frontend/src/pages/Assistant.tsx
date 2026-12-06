@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type Action, type ChatMsg } from '../api'
 import { I } from '../components'
 import { useApp } from '../store'
+import { Rich } from '../Rich'
 import { useRecorder } from '../useRecorder'
 
 const QUICK = ['Who’s free tomorrow?', 'What’s late?', 'Plan my week', 'Rebalance our tasks']
@@ -212,7 +213,9 @@ export default function Assistant() {
               {m.files?.map((f) => (
                 <span key={f.name} className="file-bubble"><Clip />{f.name}<small>{f.kind}</small></span>
               ))}
-              <p className={`bubble ${m.role}`} dir="auto">{m.content}</p>
+              {m.role === 'assistant'
+                ? <div className="bubble assistant rich" dir="auto"><Rich text={m.content} /></div>
+                : <p className="bubble user" dir="auto">{m.content}</p>}
               {m.role === 'user' && m.via_voice && <span className="bubble-meta">Voice</span>}
               {m.actions.length > 0 && (
                 <div className="plan-card">
