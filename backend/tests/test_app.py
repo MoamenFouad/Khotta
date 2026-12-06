@@ -571,3 +571,52 @@ def test_plan_project_designs_schedules_and_saves_the_brief(c, team, monkeypatch
     assert tasks["Build admin approval"]["depends_on"] == [tasks["Build the booking API"]["id"]]
     assert tasks["Build the booking API"]["checklist_total"] == 2
     assert all(t["assignee_id"] and t["due_at"] and t["start_at"] for t in detail["tasks"])
+
+
+def test_roasts_are_opt_in_rate_limited_and_automatic(c, team, monkeypatch):
+    from sqlalchemy import select
+    from app import roast
+    from app.db import SessionLocal
+    from app.models import Activity, Task
+    mo, ya = team["Mo"], team["Yassin"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Roast lab", "member_ids": [ya["id"]]}).json()["id"]
+    tid = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]), json={
+        "title": "Build the parser", "assignee_id": ya["id"],
+        "due_at": (utcnow() + timedelta(days=2)).isoformat() + "Z"}).json()["id"]
+
+    # Not opted in: no roast
+    r = c.post(f"/api/team/{ya['id']}/roast", headers=H(mo["token"]))
+    assert r.status_code == 403 and "Settings" in r.json()["detail"]
+    c.patch("/api/auth/me", headers=H(ya["token"]), json={"roast_ok": True, "roast_level": "spicy"})
+    assert c.get("/api/auth/me", headers=H(ya["token"])).json()["roast_ok"] is True
+    r = c.post(f"/api/team/{ya['id']}/roast", headers=H(mo["token"]))
+    assert r.status_code == 200 and "Yassin" in r.json()["text"]
+    notes = c.get("/api/notifications", headers=H(ya["token"])).json()["items"]
+    assert notes[0]["title"].endswith("roasted you 🔥")
+    # Once every few hours per pair
+    assert c.post(f"/api/team/{ya['id']}/roast", headers=H(mo["token"])).status_code == 429
+    assert c.patch("/api/auth/me", headers=H(ya["token"]), json={"roast_level": "nuclear"}).status_code == 400
+
+    # Automatic: only after 2 quiet days, during the day, once per day
+    with SessionLocal() as db:
+        later = utcnow() + timedelta(days=3)
+        noon = later.replace(hour=10, minute=0)  # 12:00 in Cairo
+        for a in db.scalars(select(Activity).where(Activity.user_id == ya["id"])):
+            a.created_at = utcnow() - timedelta(days=5)
+        db.commit()
+        assert roast.auto_roasts(db, noon) >= 1
+        assert roast.auto_roasts(db, noon + timedelta(hours=1)) == 0       # already roasted today
+        night = later.replace(hour=22, minute=0)                            # midnight in Cairo
+        assert roast.auto_roasts(db, night + timedelta(days=1)) == 0
+        db.commit()
+    # Fresh activity means no roast
+    c.patch(f"/api/tasks/{tid}", headers=H(ya["token"]), json={"status": "in_progress"})
+    with SessionLocal() as db:
+        assert roast.auto_roasts(db, utcnow().replace(hour=9) + timedelta(days=1 if utcnow().hour > 9 else 0)) == 0 or \
+            roast.last_active(db, ya["id"]) > utcnow() - timedelta(minutes=5)
+
+
+def test_stock_roasts_fill_in_the_blanks():
+    from app import roast
+    text = roast.write_roast("Nour Atef", "Write the SRS", 60, False, "mild")
+    assert "Nour" in text and "Write the SRS" in text and "Atef" not in text

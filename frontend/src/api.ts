@@ -9,6 +9,8 @@ export interface Me {
   brief_hour: number
   ai_auto_approve: boolean
   ai_language: 'en' | 'ar'
+  roast_ok: boolean
+  roast_level: 'mild' | 'spicy'
 }
 
 export interface Person {
@@ -21,6 +23,8 @@ export interface Person {
   overdue: number
   due_this_week: number
   hours: number
+  roast_ok: boolean
+  last_active: string | null
 }
 
 export interface Team {

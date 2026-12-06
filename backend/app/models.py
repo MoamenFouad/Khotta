@@ -34,6 +34,8 @@ class User(Base):
     brief_hour: Mapped[int] = mapped_column(Integer, default=8)  # local hour for the morning brief
     ai_auto_approve: Mapped[bool] = mapped_column(Boolean, default=False)
     ai_language: Mapped[str] = mapped_column(String(8), default="en")  # assistant replies: en | ar
+    roast_ok: Mapped[bool] = mapped_column(Boolean, default=False)    # opted in to roasts when slacking
+    roast_level: Mapped[str] = mapped_column(String(10), default="spicy")  # mild | spicy
     mcp_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)  # Claude connector link
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 

@@ -481,3 +481,7 @@ h1, h2, h3, p { margin: 0; }
 .brief-body h4 { font-size: 13px; font-weight: 600; color: var(--label2); text-transform: uppercase; letter-spacing: .02em; margin-top: 10px; }
 .brief-body .li { padding-left: 14px; position: relative; }
 .brief-body .li::before { content: ''; position: absolute; left: 2px; top: 9px; width: 5px; height: 5px; border-radius: 50%; background: var(--label2); }
+
+.roast-btn { flex: none; width: 38px; height: 38px; border-radius: 50%; border: 0; background: #FFF1E6; font-size: 18px; display: flex; align-items: center; justify-content: center; }
+.roast-btn:active { transform: scale(0.92); }
+.roast-btn:disabled { opacity: .5; }

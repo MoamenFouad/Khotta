@@ -70,6 +70,29 @@ export default function Settings() {
       </section>
 
       <section className="section" style={{ gap: 6 }}>
+        <h3 className="group-header">Roasts 🔥</h3>
+        <div className="list">
+          <label className="row">
+            <span className="grow">Roast me when I slack</span>
+            <input type="checkbox" className="switch" role="switch" checked={!!me.roast_ok}
+              onChange={(e) => patch({ roast_ok: e.target.checked }, e.target.checked ? 'Roasts on. Good luck 😈' : 'Roasts off')} />
+          </label>
+          {me.roast_ok && (
+            <div className="row">
+              <span className="grow">How hard</span>
+              <div className="seg" role="radiogroup" aria-label="Roast level" style={{ width: 180 }}>
+                {(['mild', 'spicy'] as const).map((l) => (
+                  <button key={l} role="radio" aria-checked={me.roast_level === l} className={me.roast_level === l ? 'on' : ''}
+                    onClick={() => patch({ roast_level: l })}>{l === 'mild' ? 'Mild' : 'Spicy 🌶️'}</button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+        <p className="footnote">When it's on, Khotta sends you a roast in Franko if you go quiet for 2 days with tasks due (1 day if one is overdue), at most once a day and never at night. Teammates can also tap 🔥 next to your name on the Team page. Roasts are about your tasks only.</p>
+      </section>
+
+      <section className="section" style={{ gap: 6 }}>
         <h3 className="group-header">Notifications</h3>
         <div className="list">
           {isIOS() && !isStandalone() ? (

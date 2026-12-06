@@ -463,8 +463,11 @@ def update_checklist_item(db: Session, user: User, item_id: int, text: str | Non
         if not text.strip():
             raise ServiceError(400, "A step needs text")
         item.text = text.strip()[:240]
-    if done is not None:
+    if done is not None and bool(done) != item.done:
         item.done = bool(done)
+        t = db.get(Task, item.task_id)
+        if t and item.done:
+            log_activity(db, t.project_id, user, "step_done", item.text[:80], t.id)
     return item
 
 

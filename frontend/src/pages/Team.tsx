@@ -16,6 +16,15 @@ export default function Team() {
     api<Summary>('/api/team/summary').then(setSummary).catch((e) => toast(e.message))
   }, [refreshTeam, toast])
 
+  const [roasting, setRoasting] = useState<number | null>(null)
+  async function roast(id: number, name: string) {
+    setRoasting(id)
+    try {
+      const r = await api<{ text: string }>(`/api/team/${id}/roast`, { method: 'POST' })
+      toast(`Sent to ${name.split(' ')[0]}: ${r.text}`)
+    } catch (e) { toast((e as Error).message) } finally { setRoasting(null) }
+  }
+
   if (!team) return <main className="page"><Spinner /></main>
 
   const max = Math.max(1, ...team.people.map((p) => p.open))
@@ -85,8 +94,12 @@ export default function Team() {
                 <div className="info">
                   <div className="row-between"><span>{p.name}{p.id === me?.id && <span style={{ color: '#6C6C70' }}> (you)</span>}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{p.open} open</span></div>
                   <div className="bar"><i style={{ width: `${(p.open / max) * 100}%`, background: heavy ? '#FF9500' : '#007AFF' }} /></div>
-                  <span className={`line2 ${heavy || p.overdue ? 'warn' : ''}`}>{heavy ? 'More than the others. ' : ''}{bits.join(', ') || (p.open ? 'On track' : 'Free')}</span>
+                  <span className={`line2 ${heavy || p.overdue ? 'warn' : ''}`}>{heavy ? 'More than the others. ' : ''}{bits.join(', ') || (p.open ? 'On track' : 'Free')}{quietFor(p.last_active, p.open)}</span>
                 </div>
+                {p.roast_ok && p.open > 0 && (
+                  <button className="roast-btn" onClick={() => roast(p.id, p.name)} disabled={roasting === p.id}
+                    aria-label={`Roast ${p.name}`} title={`Roast ${p.name.split(' ')[0]}`}>🔥</button>
+                )}
               </div>
             )
           })}
@@ -114,4 +127,12 @@ export default function Team() {
       </section>
     </main>
   )
+}
+
+
+/** ", quiet for 3 days" when someone with open tasks hasn't touched anything in a while. */
+function quietFor(last: string | null, open: number): string {
+  if (!open || !last) return ''
+  const days = Math.floor((Date.now() - Date.parse(last)) / 86400000)
+  return days >= 2 ? ` · quiet for ${days} days` : ''
 }

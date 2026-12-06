@@ -1,14 +1,15 @@
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import roast
 from ..auth import current_user
 from ..db import get_db
 from ..models import Activity, Project, ProjectMember, Task, User, Workspace, WorkspaceMember, utcnow
-from ..services import iso, task_out, user_out, user_projects, workspace_id_for, workspace_users
+from ..services import ServiceError, iso, task_out, user_out, user_projects, workspace_id_for, workspace_users
 
 router = APIRouter(prefix="/api/team", tags=["team"])
 
@@ -37,6 +38,8 @@ def team(user: User = Depends(current_user), db: Session = Depends(get_db)):
             "overdue": sum(1 for t in mine if t.due_at and t.due_at < now),
             "due_this_week": sum(1 for t in mine if t.due_at and now <= t.due_at <= week),
             "hours": round(sum(t.estimate_hours or 0 for t in mine), 1),
+            "roast_ok": bool(u.roast_ok),
+            "last_active": iso(roast.last_active(db, u.id)),
         })
     unassigned = sum(1 for t in open_tasks if t.assignee_id is None)
     return {"team": {"id": ws.id, "name": ws.name, "invite_code": ws.invite_code},
@@ -159,3 +162,18 @@ def my_tasks(user: User = Depends(current_user), db: Session = Depends(get_db)):
     far = utcnow() + timedelta(days=3650)
     rows = sorted(rows, key=lambda t: (t.due_at or far, rank.get(t.priority, 2)))
     return [task_out(db, t) for t in rows]
+
+
+@router.post("/{user_id}/roast")
+def roast_someone(user_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Send a teammate a roast about the task they're ignoring. Only works if they opted in."""
+    wid = workspace_id_for(db, user)
+    target = db.get(User, user_id)
+    if not target or target.id not in {u.id for u in workspace_users(db, wid)}:
+        raise HTTPException(404, "That person isn't in your team")
+    try:
+        text = roast.manual_roast(db, user, target)
+    except ServiceError as e:
+        raise HTTPException(e.status, e.message)
+    db.commit()
+    return {"sent": True, "text": text}

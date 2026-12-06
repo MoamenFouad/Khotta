@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from .db import SessionLocal
 from .models import Project, ProjectMember, ReminderLog, Task, User, utcnow
+from . import roast
 from .push import notify
 
 log = logging.getLogger("khotta.scheduler")
@@ -126,6 +127,7 @@ def run_tick(db: Session, now: datetime | None = None) -> dict:
         "task_reminders": task_reminders(db, now),
         "project_deadlines": project_deadlines(db, now),
         "briefs": morning_briefs(db, now),
+        "roasts": roast.auto_roasts(db, now),
     }
     db.commit()
     return result

@@ -32,11 +32,13 @@ class SettingsIn(BaseModel):
     brief_hour: int | None = Field(default=None, ge=0, le=23)
     ai_auto_approve: bool | None = None
     ai_language: str | None = None
+    roast_ok: bool | None = None
+    roast_level: str | None = None
 
 
 def me_out(u: User) -> dict:
     return {**user_out(u), "timezone": u.timezone, "brief_hour": u.brief_hour, "ai_auto_approve": u.ai_auto_approve,
-            "ai_language": u.ai_language or "en"}
+            "ai_language": u.ai_language or "en", "roast_ok": bool(u.roast_ok), "roast_level": u.roast_level or "spicy"}
 
 
 @router.post("/register")
@@ -98,6 +100,12 @@ def update_me(body: SettingsIn, user: User = Depends(current_user), db: Session 
         if body.ai_language not in ("en", "ar"):
             raise HTTPException(400, "Language must be en or ar")
         user.ai_language = body.ai_language
+    if body.roast_ok is not None:
+        user.roast_ok = body.roast_ok
+    if body.roast_level is not None:
+        if body.roast_level not in ("mild", "spicy"):
+            raise HTTPException(400, "Roast level is mild or spicy")
+        user.roast_level = body.roast_level
     db.merge(user)
     db.commit()
     return me_out(user)

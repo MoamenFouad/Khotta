@@ -16,6 +16,10 @@ deadlines and dependencies, then reminds everyone with push notifications.
   Code then does the scheduling: owners balanced by track and workload, about 4 focused hours
   a day each, dependencies respected, and a buffer before the deadline (or longer days, or an
   honest "this doesn't fit"). The design is saved on the project as its brief.
+- **Roasts 🔥 (opt-in).** Turn on "Roast me when I slack" in Settings. If you go quiet for 2 days
+  with tasks due (1 day if one is overdue), Khotta roasts you in Egyptian Franko with emojis, about
+  the task you're ignoring. At most once a day, never at night. Teammates can tap 🔥 next to your
+  name on the Team page (once every 6 hours each). Mild or spicy. Work only, nothing personal.
 - **Claude as the brain (optional).** Add `ANTHROPIC_API_KEY` in Render's Environment and the
   assistant switches to Claude: Haiku for quick replies, Sonnet for planning (files, repos,
   whole projects). Groq still does speech-to-text and answers if Claude is unavailable.

@@ -16,6 +16,8 @@ COLUMNS = [
     ("tasks", "start_at", "TIMESTAMP"),
     ("users", "mcp_token_hash", "VARCHAR(64)"),
     ("projects", "brief", "TEXT"),
+    ("users", "roast_ok", "BOOLEAN DEFAULT FALSE"),
+    ("users", "roast_level", "VARCHAR(10) DEFAULT 'spicy'"),
 ]
 
 
