@@ -490,3 +490,4 @@ h1, h2, h3, p { margin: 0; }
 .mention-list { display: flex; flex-direction: column; border-top: 0.5px solid var(--sep); background: #F9F9FB; }
 .mention-list button { display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 9px 16px; font-size: 16px; color: var(--label); text-align: left; }
 .mention-list button.on, .mention-list button:active { background: rgba(0, 122, 255, 0.1); }
+.mention-empty { margin: 0; padding: 10px 16px; font-size: 14px; color: var(--label2); background: #F9F9FB; border-top: 0.5px solid var(--sep); }

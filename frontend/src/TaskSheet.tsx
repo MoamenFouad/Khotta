@@ -294,6 +294,13 @@ function Comments({ taskId, members, onChanged }: { taskId: number; members: { i
             </div>
           </div>
         ))}
+        {mention && matches.length === 0 && (
+          <p className="mention-empty">
+            {members.some((m) => m.id !== me?.id)
+              ? `No one in this project matches “${mention.query}”.`
+              : 'You’re the only one in this project. Add teammates in the project’s settings (⋯) to mention them.'}
+          </p>
+        )}
         {matches.length > 0 && (
           <div className="mention-list" role="listbox" aria-label="Mention someone">
             {matches.map((m, i) => (
@@ -305,7 +312,7 @@ function Comments({ taskId, members, onChanged }: { taskId: number; members: { i
           </div>
         )}
         <div className="add-line" style={{ alignItems: 'flex-end' }}>
-          <textarea ref={box} value={text} rows={Math.min(4, Math.max(1, text.split('\n').length))}
+          <textarea ref={box} value={text} rows={Math.min(4, Math.max(1, text.split('\n').length))} autoComplete="off" name="khotta-comment"
             onChange={(e) => { setText(e.target.value); track(e.target.value, e.target.selectionStart ?? e.target.value.length) }}
             onKeyDown={(e) => {
               if (!matches.length) return
