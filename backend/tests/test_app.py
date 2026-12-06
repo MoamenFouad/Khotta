@@ -358,6 +358,9 @@ def test_checklist_and_comments(c, team):
     # "@Nour" must not match someone called "@Nourhan", and the mentioned person's text is in the notification
     body_no = [n["body"] for n in c.get("/api/notifications", headers=H(no["token"])).json()["items"] if n["title"] == "Mo mentioned you"][0]
     assert "FK names" in body_no
+    # You can mention yourself as a reminder
+    c.post(f"/api/tasks/{tid}/comments", headers=H(mo["token"]), json={"body": "@Mo remember to rename the FKs"})
+    assert any(n["title"] == "You mentioned yourself" for n in c.get("/api/notifications", headers=H(mo["token"])).json()["items"])
     # Only the author or an admin can delete
     assert c.delete(f"/api/comments/{r.json()['id']}", headers=H(no["token"])).status_code == 403
     assert c.delete(f"/api/comments/{r.json()['id']}", headers=H(mo["token"])).status_code == 200

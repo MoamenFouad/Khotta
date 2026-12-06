@@ -501,10 +501,14 @@ def add_comment(db: Session, user: User, task_id: int, body: str) -> TaskComment
     mentioned = {uid for uid, u in members.items()
                  if re.search(rf"@{re.escape(u.name.split()[0].lower())}(?![\w])", lowered)}
     earlier = set(db.scalars(select(TaskComment.user_id).where(TaskComment.task_id == task_id)))
-    to = ({t.assignee_id, t.created_by} | mentioned | earlier) - {None, user.id}
+    # You don't get notified about your own comment, unless you @mention yourself (handy as a reminder).
+    to = (({t.assignee_id, t.created_by} | earlier) - {None, user.id}) | mentioned
     for uid in to:
         if uid in members:
-            title = f"{user.name.split()[0]} mentioned you" if uid in mentioned else "New comment"
+            if uid in mentioned:
+                title = "You mentioned yourself" if uid == user.id else f"{user.name.split()[0]} mentioned you"
+            else:
+                title = "New comment"
             notify(db, uid, "task_comment", title, f"{user.name} on “{t.title}”: {body[:120]}",
                    f"/projects/{t.project_id}?task={t.id}")
     log_activity(db, t.project_id, user, "task_commented", body[:80], t.id)

@@ -249,7 +249,7 @@ function Comments({ taskId, members, onChanged }: { taskId: number; members: { i
 
   // Typing "@" opens a list of the project's people, filtered by what follows it.
   const matches = mention
-    ? members.filter((m) => m.id !== me?.id && m.name.toLowerCase().split(' ').some((part) => part.startsWith(mention.query.toLowerCase())))
+    ? members.filter((m) => m.name.toLowerCase().split(' ').some((part) => part.startsWith(mention.query.toLowerCase())))
     : []
   function track(value: string, caret: number) {
     const m = /(^|\s)@([\p{L}\d_]*)$/u.exec(value.slice(0, caret))
@@ -296,9 +296,7 @@ function Comments({ taskId, members, onChanged }: { taskId: number; members: { i
         ))}
         {mention && matches.length === 0 && (
           <p className="mention-empty">
-            {members.some((m) => m.id !== me?.id)
-              ? `No one in this project matches “${mention.query}”.`
-              : 'You’re the only one in this project. Add teammates in the project’s settings (⋯) to mention them.'}
+            No one in this project matches “{mention.query}”. Add teammates in the project’s settings (⋯) to mention them.
           </p>
         )}
         {matches.length > 0 && (
@@ -306,7 +304,7 @@ function Comments({ taskId, members, onChanged }: { taskId: number; members: { i
             {matches.map((m, i) => (
               <button key={m.id} role="option" aria-selected={i === pick} className={i === pick ? 'on' : ''}
                 onMouseDown={(e) => e.preventDefault()} onClick={() => choose(m)}>
-                <Avatar id={m.id} name={m.name} size={28} /><span>{m.name}</span>
+                <Avatar id={m.id} name={m.name} size={28} /><span>{m.name}{m.id === me?.id ? ' (you)' : ''}</span>
               </button>
             ))}
           </div>
