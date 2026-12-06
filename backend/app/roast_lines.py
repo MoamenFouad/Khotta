@@ -22,7 +22,7 @@ SPICY = [
     "{name} lw el kasal mada kont 5adt A+ 📚",
     "{name} el team sha8al w nta 'loading...' ⏳",
     "{name} 7atta el progress bar zehe2 mnk 🫠",
-    "{name} el a7ramat 5elset. '{task}' lessa 🗿",
+    "{name} el ahramat 5elset. '{task}' lessa 🗿",
     "{name} delwa2ty, msh bokra. '{task}' ⏰",
     "{name} lw el ta2gel kan sport kont 5adt dahab 🥇",
     "{name} '{task}' ba3atly: 'howa ana 3amalto 7aga?' 🥲",
