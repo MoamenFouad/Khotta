@@ -41,8 +41,9 @@ export default function Assistant() {
   }, [toast])
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [msgs, busy])
 
+  // The reply replaces the temporary copy of your message that was shown the moment you sent it.
   const afterReply = useCallback((r: { user: ChatMsg; assistant: ChatMsg }) => {
-    setMsgs((m) => [...m, r.user, r.assistant])
+    setMsgs((m) => [...m.filter((x) => x.id >= 0), r.user, r.assistant])
     if (r.assistant.actions.some((a) => a.status === 'done')) { refreshTeam(); refreshUnread() }
   }, [refreshTeam, refreshUnread])
 
@@ -51,6 +52,12 @@ export default function Assistant() {
     if (!v && !file) return
     setText(''); setFromVoice(false)
     setBusy(true)
+    // Show your message right away, before the assistant answers.
+    const pending: ChatMsg = {
+      id: -Date.now(), role: 'user', content: v || 'Read this file and make a plan from it.', via_voice: viaVoice,
+      created_at: new Date().toISOString(), actions: [], files: file ? [{ name: file.name, kind: 'sending…' }] : [],
+    }
+    setMsgs((m) => [...m, pending])
     try {
       if (file) {
         const form = new FormData()
@@ -64,6 +71,7 @@ export default function Assistant() {
       }
       setTyping(false)
     } catch (e) {
+      setMsgs((m) => m.filter((x) => x.id !== pending.id))
       toast((e as Error).message); setText(v); setTyping(true)
     }
     setBusy(false)
