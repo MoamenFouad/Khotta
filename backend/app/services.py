@@ -4,6 +4,7 @@ Every write goes through here, so permissions, activity log and notifications
 behave the same whether you tap a button or say it out loud.
 """
 
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select
@@ -497,12 +498,13 @@ def add_comment(db: Session, user: User, task_id: int, body: str) -> TaskComment
     # Tell the people who care: assignee, creator, anyone @mentioned, and earlier commenters.
     members = {u.id: u for u in workspace_users(db, workspace_id_for(db, user)) if u.id in project_member_ids(db, t.project_id)}
     lowered = body.lower()
-    mentioned = {uid for uid, u in members.items() if f"@{u.name.split()[0].lower()}" in lowered}
+    mentioned = {uid for uid, u in members.items()
+                 if re.search(rf"@{re.escape(u.name.split()[0].lower())}(?![\w])", lowered)}
     earlier = set(db.scalars(select(TaskComment.user_id).where(TaskComment.task_id == task_id)))
     to = ({t.assignee_id, t.created_by} | mentioned | earlier) - {None, user.id}
     for uid in to:
         if uid in members:
-            title = "You were mentioned" if uid in mentioned else "New comment"
+            title = f"{user.name.split()[0]} mentioned you" if uid in mentioned else "New comment"
             notify(db, uid, "task_comment", title, f"{user.name} on “{t.title}”: {body[:120]}",
                    f"/projects/{t.project_id}?task={t.id}")
     log_activity(db, t.project_id, user, "task_commented", body[:80], t.id)

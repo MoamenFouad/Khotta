@@ -354,7 +354,10 @@ def test_checklist_and_comments(c, team):
     assert r.status_code == 200
     titles_ya = [n["title"] for n in c.get("/api/notifications", headers=H(ya["token"])).json()["items"]]
     titles_no = [n["title"] for n in c.get("/api/notifications", headers=H(no["token"])).json()["items"]]
-    assert "New comment" in titles_ya and "You were mentioned" in titles_no
+    assert "New comment" in titles_ya and "Mo mentioned you" in titles_no
+    # "@Nour" must not match someone called "@Nourhan", and the mentioned person's text is in the notification
+    body_no = [n["body"] for n in c.get("/api/notifications", headers=H(no["token"])).json()["items"] if n["title"] == "Mo mentioned you"][0]
+    assert "FK names" in body_no
     # Only the author or an admin can delete
     assert c.delete(f"/api/comments/{r.json()['id']}", headers=H(no["token"])).status_code == 403
     assert c.delete(f"/api/comments/{r.json()['id']}", headers=H(mo["token"])).status_code == 200

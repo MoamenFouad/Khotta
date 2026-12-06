@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type ChecklistItem, type Comment, type Priority, type Status, type Task } from './api'
 import { Avatar, I, Sheet, SheetNav } from './components'
 import { useApp } from './store'
@@ -241,8 +241,30 @@ function Comments({ taskId, members, onChanged }: { taskId: number; members: { i
   const [items, setItems] = useState<Comment[]>([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [mention, setMention] = useState<{ query: string; start: number } | null>(null)
+  const [pick, setPick] = useState(0)
+  const box = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { api<Comment[]>(`/api/tasks/${taskId}/comments`).then(setItems).catch(() => setItems([])) }, [taskId])
   const firstNames = members.map((m) => m.name.split(' ')[0])
+
+  // Typing "@" opens a list of the project's people, filtered by what follows it.
+  const matches = mention
+    ? members.filter((m) => m.id !== me?.id && m.name.toLowerCase().split(' ').some((part) => part.startsWith(mention.query.toLowerCase())))
+    : []
+  function track(value: string, caret: number) {
+    const m = /(^|\s)@([\p{L}\d_]*)$/u.exec(value.slice(0, caret))
+    setMention(m ? { query: m[2], start: caret - m[2].length - 1 } : null)
+    setPick(0)
+  }
+  function choose(person: { id: number; name: string }) {
+    if (!mention) return
+    const first = person.name.split(' ')[0]
+    const caret = mention.start + 1 + mention.query.length
+    const next = `${text.slice(0, mention.start)}@${first} ${text.slice(caret)}`
+    setText(next); setMention(null)
+    const pos = mention.start + first.length + 2
+    requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(pos, pos) })
+  }
 
   async function send() {
     if (!text.trim()) return
@@ -272,8 +294,27 @@ function Comments({ taskId, members, onChanged }: { taskId: number; members: { i
             </div>
           </div>
         ))}
+        {matches.length > 0 && (
+          <div className="mention-list" role="listbox" aria-label="Mention someone">
+            {matches.map((m, i) => (
+              <button key={m.id} role="option" aria-selected={i === pick} className={i === pick ? 'on' : ''}
+                onMouseDown={(e) => e.preventDefault()} onClick={() => choose(m)}>
+                <Avatar id={m.id} name={m.name} size={28} /><span>{m.name}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="add-line" style={{ alignItems: 'flex-end' }}>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(4, Math.max(1, text.split('\n').length))}
+          <textarea ref={box} value={text} rows={Math.min(4, Math.max(1, text.split('\n').length))}
+            onChange={(e) => { setText(e.target.value); track(e.target.value, e.target.selectionStart ?? e.target.value.length) }}
+            onKeyDown={(e) => {
+              if (!matches.length) return
+              if (e.key === 'ArrowDown') { e.preventDefault(); setPick((p) => (p + 1) % matches.length) }
+              else if (e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => (p - 1 + matches.length) % matches.length) }
+              else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); choose(matches[pick]) }
+              else if (e.key === 'Escape') setMention(null)
+            }}
+            onBlur={() => setTimeout(() => setMention(null), 150)}
             placeholder={`Comment. Type @${firstNames.find((n) => n !== me?.name.split(' ')[0]) || 'Name'} to mention`} dir="auto" aria-label="New comment"
             style={{ flex: 1, border: 0, resize: 'none', font: 'inherit', fontSize: 16, padding: '8px 0', background: 'transparent', color: 'var(--label)', outline: 'none' }} />
           <button className="round-btn filled" style={{ width: 32, height: 32, marginBottom: 4 }} onClick={send} disabled={busy || !text.trim()} aria-label="Send comment">
@@ -281,7 +322,7 @@ function Comments({ taskId, members, onChanged }: { taskId: number; members: { i
           </button>
         </div>
       </div>
-      <p className="footnote">The owner, the creator and anyone you @mention get a notification.</p>
+      <p className="footnote">Type @ to mention someone. They get a notification, and so do the owner and the creator.</p>
     </div>
   )
 }
