@@ -131,7 +131,7 @@ def _image(data: bytes, content_type: str) -> tuple[str, str]:
     if r.status_code == 413:
         raise FileError("That image is too large. Send a smaller screenshot.")
     if r.status_code >= 400:
-        raise FileError("The image couldn't be read. Try a clearer photo, or send it as a PDF.")
+        raise FileError("Photos can't be read right now. Send the brief as a PDF, Word file or text instead.")
     text = (r.json()["choices"][0]["message"].get("content") or "").strip()
     if not text:
         raise FileError("No text was found in that image.")

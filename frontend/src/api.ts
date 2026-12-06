@@ -33,6 +33,7 @@ export interface Project {
   id: number
   name: string
   description: string
+  brief?: string | null
   color: string
   deadline: string | null
   status: 'active' | 'archived'

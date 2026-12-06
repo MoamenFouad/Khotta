@@ -173,6 +173,7 @@ def project_out(db: Session, p: Project, user: User) -> dict:
         "id": p.id,
         "name": p.name,
         "description": p.description,
+        "brief": p.brief,
         "color": p.color,
         "deadline": iso(p.deadline),
         "status": p.status,

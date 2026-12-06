@@ -90,11 +90,13 @@ def from_anthropic(data: dict) -> dict:
     return msg
 
 
-def complete(messages: list[dict], tools: list[dict] | None, smart: bool = False) -> dict:
+def complete(messages: list[dict], tools: list[dict] | None, smart: bool = False, force: str | None = None) -> dict:
     s = get_settings()
     body = to_anthropic(messages, tools)
     body.update({"model": s.anthropic_smart_model if smart else s.anthropic_fast_model,
-                 "max_tokens": 4096 if smart else 2048, "temperature": 0.3})
+                 "max_tokens": 8192 if force else (4096 if smart else 2048), "temperature": 0.3})
+    if force:
+        body["tool_choice"] = {"type": "tool", "name": force}
     headers = {"x-api-key": s.anthropic_api_key, "anthropic-version": VERSION, "content-type": "application/json"}
     try:
         with httpx.Client(timeout=120) as c:

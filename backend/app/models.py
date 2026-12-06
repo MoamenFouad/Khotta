@@ -61,6 +61,7 @@ class Project(Base):
     workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(160))
     description: Mapped[str] = mapped_column(Text, default="")
+    brief: Mapped[str | None] = mapped_column(Text, nullable=True)  # the planner's design: goal, scope, architecture, risks
     color: Mapped[str] = mapped_column(String(16), default="#2D5BFF")
     deadline: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="active")  # active | archived

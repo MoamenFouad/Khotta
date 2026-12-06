@@ -15,6 +15,7 @@ log = logging.getLogger("khotta.migrate")
 COLUMNS = [
     ("tasks", "start_at", "TIMESTAMP"),
     ("users", "mcp_token_hash", "VARCHAR(64)"),
+    ("projects", "brief", "TEXT"),
 ]
 
 

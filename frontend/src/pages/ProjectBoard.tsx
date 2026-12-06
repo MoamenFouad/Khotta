@@ -153,6 +153,8 @@ export default function ProjectBoard() {
         </div>
       </div>
 
+      {project.brief && <Brief text={project.brief} />}
+
       <div className="seg tall view-switch" role="radiogroup" aria-label="View">
         {(['list', 'board', 'timeline'] as View[]).map((v) => (
           <button key={v} role="radio" aria-checked={view === v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>
@@ -339,5 +341,35 @@ function ProjectSettings({ open, onClose, data, isAdmin, teamPeople, onChanged, 
         )}
       </div>
     </Sheet>
+  )
+}
+
+
+/** The planner's design for the project: goal, scope, architecture, risks. Collapsed by default. */
+function Brief({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const lines = text.split('\n')
+  const goal = lines.find((l) => l.trim() && !l.startsWith('#'))
+  return (
+    <div className="card brief">
+      <button className="brief-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="row-icon" style={{ width: 26, height: 26, borderRadius: 7, background: '#5856D6' }}><I.sparkle size={15} color="#fff" /></span>
+        <span style={{ flex: 1, textAlign: 'left' }}>
+          <b>Project brief</b>
+          {!open && goal && <span className="brief-goal" dir="auto">{goal}</span>}
+        </span>
+        <span className={`chev ${open ? 'up' : ''}`} aria-hidden="true">›</span>
+      </button>
+      {open && (
+        <div className="brief-body" dir="auto">
+          {lines.map((l, i) => {
+            if (l.startsWith('# ')) return null
+            if (l.startsWith('## ')) return <h4 key={i}>{l.slice(3)}</h4>
+            if (l.startsWith('- ')) return <p key={i} className="li">{l.slice(2)}</p>
+            return l.trim() ? <p key={i}>{l}</p> : null
+          })}
+        </div>
+      )}
+    </div>
   )
 }

@@ -39,6 +39,9 @@ def history(user: User = Depends(current_user), db: Session = Depends(get_db)):
 def clear_history(user: User = Depends(current_user), db: Session = Depends(get_db)):
     for a in db.scalars(select(ChatAttachment).where(ChatAttachment.user_id == user.id)):
         db.delete(a)
+    # Old suggestions go too, so they can't reappear under a new message with a reused id.
+    for p in db.scalars(select(PendingAction).where(PendingAction.user_id == user.id)):
+        db.delete(p)
     for m in db.scalars(select(ChatMessage).where(ChatMessage.user_id == user.id)):
         db.delete(m)
     db.commit()

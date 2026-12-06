@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     ai_base_url: str = "https://api.groq.com/openai/v1"
     ai_chat_model: str = "openai/gpt-oss-120b"
     ai_stt_model: str = "whisper-large-v3"
+    # The project designer: same strong model with more thinking, and a backup with its own rate limit
+    ai_plan_model: str = "openai/gpt-oss-120b"
+    ai_plan_fallback_model: str = "qwen/qwen3.8-27b"
     # Faster model for the live transcript while you talk (its own rate limit bucket)
     ai_stt_fast_model: str = "whisper-large-v3-turbo"
     # Claude as the brain (optional). When the key is set, Claude answers and Groq is the backup.

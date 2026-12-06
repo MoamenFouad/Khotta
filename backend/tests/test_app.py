@@ -1,6 +1,6 @@
 import base64
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 os.environ["DATABASE_URL"] = "sqlite:///./test_khotta.db"
 os.environ["INVITE_CODE"] = "team-code"
@@ -499,3 +499,75 @@ def test_claude_is_used_when_its_key_is_set(c, team, monkeypatch):
     monkeypatch.setattr(get_settings(), "ai_api_key", "gsk-test")
     monkeypatch.setattr(ai, "_groq_completion", lambda m, t: {"content": "Hi from Groq"})
     assert c.post("/api/ai/chat", headers=H(mo["token"]), json={"text": "hello"}).json()["assistant"]["content"] == "Hi from Groq"
+
+
+DESIGN = {"name": "Guest Housing App", "goal": "Students book guest rooms online.",
+          "deliverables": ["Web app", "Report", "Demo"], "in_scope": ["Booking", "Admin approval"],
+          "out_of_scope": ["Payments"], "architecture": "FastAPI + React + Postgres",
+          "milestones": ["Design done", "MVP", "Demo"], "risks": ["Integration slips: start early"],
+          "questions": ["Is login with university email required?"],
+          "tasks": [
+              {"ref": "req", "title": "Write requirements and ERD", "track": "design", "estimate_hours": 4},
+              {"ref": "api", "title": "Build the booking API", "track": "backend", "estimate_hours": 8, "depends_on_refs": ["req"],
+               "checklist": ["Rooms endpoint", "Bookings endpoint"]},
+              {"ref": "ui", "title": "Build the booking pages", "track": "frontend", "estimate_hours": 8, "depends_on_refs": ["req"]},
+              {"ref": "adm", "title": "Build admin approval", "track": "backend", "estimate_hours": 6, "depends_on_refs": ["api"]},
+              {"ref": "int", "title": "Connect the pages to the API", "track": "frontend", "estimate_hours": 4, "depends_on_refs": ["api", "ui"]},
+              {"ref": "test", "title": "Test the booking flow", "track": "testing", "estimate_hours": 4, "depends_on_refs": ["int", "adm"]},
+              {"ref": "demo", "title": "Prepare submission and demo", "track": "docs", "estimate_hours": 3, "depends_on_refs": ["test"]},
+          ]}
+
+
+def test_scheduler_balances_owners_and_respects_dependencies():
+    from app import architect as A
+    now = datetime(2026, 12, 6, 8, 0)  # 10:00 in Cairo
+    members = {1: "Mo", 2: "Nour", 3: "Yassin"}
+    out = A.schedule(DESIGN["tasks"], members, {}, "Africa/Cairo", datetime(2026, 12, 20, 21, 0), 4, now=now)
+    by = {t["ref"]: t for t in out["tasks"]}
+    assert out["fits"] and out["hours_per_day"] == 4
+    for t in out["tasks"]:
+        for d in t["depends_on_refs"]:
+            assert by[d]["due_at"] <= t["start_at"] + timedelta(hours=4), (d, t["ref"])
+    assert by["api"]["assignee_id"] == by["adm"]["assignee_id"]          # one person keeps the backend track
+    assert by["api"]["assignee_id"] != by["ui"]["assignee_id"]           # parallel tracks go to different people
+    assert len({t["assignee_id"] for t in out["tasks"]}) == 3
+    assert max(t["due_at"] for t in out["tasks"]) <= datetime(2026, 12, 19, 21, 0)  # a day of buffer
+    # A tight deadline makes it ask for longer days, then admit it doesn't fit
+    tight = A.schedule(DESIGN["tasks"], members, {}, "Africa/Cairo", datetime(2026, 12, 12, 21, 0), 4, now=now)
+    assert tight["hours_per_day"] > 4
+    impossible = A.schedule(DESIGN["tasks"], {1: "Mo"}, {}, "Africa/Cairo", datetime(2026, 12, 7, 21, 0), 4, now=now)
+    assert impossible["fits"] is False
+
+
+def test_plan_project_designs_schedules_and_saves_the_brief(c, team, monkeypatch):
+    import json as _j
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    c.delete("/api/ai/messages", headers=H(mo["token"]))
+    deadline = (utcnow() + timedelta(days=16)).strftime("%Y-%m-%dT21:00:00+02:00")
+    router_calls = []
+
+    def router(messages, tools, **kw):
+        router_calls.append(1)
+        return {"content": None, "tool_calls": [{"id": "p1", "type": "function", "function": {"name": "plan_project",
+                "arguments": _j.dumps({"idea": "A guest housing booking web app for E-JUST", "deadline": deadline,
+                                       "member_ids": [ya["id"], no["id"]]})}}]}
+    designer = []
+    monkeypatch.setattr(ai, "_chat_completion", router)
+    monkeypatch.setattr(ai, "_design_completion", lambda m: designer.append(m) or {"tool_calls": [{"id": "d", "type": "function",
+                        "function": {"name": "submit_project_design", "arguments": _j.dumps(DESIGN)}}]})
+    r = c.post("/api/ai/chat", headers=H(mo["token"]), json={"text": "عايز نعمل مشروع حجز غرف الضيوف قبل ٢٠ ديسمبر"})
+    assert r.status_code == 200, r.text
+    msg = r.json()["assistant"]
+    assert "Guest Housing App" in msg["content"] and "login with university email" in msg["content"]
+    assert len(router_calls) == 1 and len(designer) == 1               # no extra model calls after the design
+    assert "Team:" in designer[0][1]["content"] and "Deadline:" in designer[0][1]["content"]
+    act = msg["actions"][0]
+    assert act["tool"] == "create_project" and "7 tasks" in act["summary"], msg["actions"]
+    c.post(f"/api/ai/actions/{act['id']}/approve", headers=H(mo["token"]))
+    proj = [p for p in c.get("/api/projects", headers=H(mo["token"])).json() if p["name"] == "Guest Housing App"][0]
+    assert "## Architecture" in proj["brief"] and "FastAPI" in proj["brief"]
+    detail = c.get(f"/api/projects/{proj['id']}", headers=H(mo["token"])).json()
+    tasks = {t["title"]: t for t in detail["tasks"]}
+    assert tasks["Build admin approval"]["depends_on"] == [tasks["Build the booking API"]["id"]]
+    assert tasks["Build the booking API"]["checklist_total"] == 2
+    assert all(t["assignee_id"] and t["due_at"] and t["start_at"] for t in detail["tasks"])

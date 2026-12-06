@@ -14,6 +14,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import architect as A
 from . import claude as C
 from . import files as F
 from . import github as GH
@@ -77,6 +78,86 @@ def _chat_completion(messages: list[dict], tools: list[dict] | None, smart: bool
     return _groq_completion(messages, tools)
 
 
+def _design_completion(messages: list[dict]) -> dict:
+    """The planner's call: forced to return a design, with more thinking; falls back to a second model on rate limits."""
+    tools = [A.DESIGN_TOOL]
+    if C.enabled():
+        try:
+            return C.complete(messages, tools, smart=True, force="submit_project_design")
+        except C.ClaudeError as e:
+            if not get_settings().ai_api_key:
+                raise AIError(e.status, e.message) from e
+    s = get_settings()
+    last: httpx.Response | None = None
+    for model in (s.ai_plan_model, s.ai_plan_fallback_model):
+        body = {"model": model, "messages": messages, "temperature": 0.4, "tools": tools,
+                "tool_choice": {"type": "function", "function": {"name": "submit_project_design"}}}
+        if model.startswith("openai/gpt-oss"):
+            body["reasoning_effort"] = "high"
+        with httpx.Client(timeout=150) as c:
+            last = c.post(f"{s.ai_base_url}/chat/completions", headers=_headers(), json=body)
+        if last.status_code == 429:
+            log.info("Planner model %s is rate limited, trying the next one", model)
+            continue
+        if last.status_code >= 400:
+            log.warning("Planner model %s failed: %s", model, last.text[:300])
+            continue
+        return last.json()["choices"][0]["message"]
+    if last is not None and last.status_code == 429:
+        raise AIError(429, "The planner hit the free-tier limit. Wait a minute and ask again.")
+    raise AIError(502, "The planner didn't answer. Try again.")
+
+
+def plan_project(db: Session, user: User, args: dict, notes: list[dict]) -> tuple[list[dict], str]:
+    """Design and schedule a project. Returns (one synthetic tool call to approve, reply text)."""
+    project = None
+    if args.get("project_id"):
+        project = S.get_project(db, int(args["project_id"]), user)
+    member_ids = [int(m) for m in args.get("member_ids") or [] if str(m).isdigit()]
+    members, existing = A.team_for(db, user, project, member_ids)
+    deadline = project.deadline if project and project.deadline else None
+    if args.get("deadline"):
+        try:
+            deadline = S.parse_dt(_dt(args["deadline"], user.timezone))
+        except (ValueError, TypeError):
+            pass
+    names = _names(db, user)
+    skills = []
+    for uid in members:
+        done = db.scalars(select(Task.title).where(Task.assignee_id == uid, Task.status == "done")
+                          .order_by(Task.completed_at.desc()).limit(3)).all()
+        if done:
+            skills.append(f"{names.get(uid, uid)}: {', '.join(done)}")
+    material = "\n\n".join(n["content"] for n in notes)[:14000]
+    deadline_text = deadline.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(user.timezone)).strftime("%A %-d %B %Y, %H:%M") if deadline else ""
+    messages = A.design_prompt_for(user, members, existing, deadline_text, str(args.get("idea") or ""),
+                                   str(args.get("constraints") or ""), material, "; ".join(skills))
+    design = A.parse_design(_design_completion(messages))
+    try:
+        hpd = float(args.get("hours_per_day") or A_DEFAULT_HOURS)
+    except (TypeError, ValueError):
+        hpd = A_DEFAULT_HOURS
+    sched = A.schedule(design["tasks"], members, existing, user.timezone, deadline, max(1.0, min(10.0, hpd)))
+    brief = A.brief_markdown(design, sched, members)
+    tasks = [{"ref": t["ref"], "title": t["title"], "assignee_id": t["assignee_id"],
+              "start_at": S.iso(t["start_at"]), "due_at": S.iso(t["due_at"]), "estimate_hours": t["estimate_hours"],
+              "priority": t["priority"], "depends_on_refs": t["depends_on_refs"], "checklist": t["checklist"]}
+             for t in sched["tasks"]]
+    if project:
+        tool, call_args = "create_plan", {"project_id": project.id, "tasks": tasks, "brief": brief}
+    else:
+        tool, call_args = "create_project", {
+            "name": str(args.get("name") or design.get("name") or "New project")[:160],
+            "description": str(design.get("goal") or "")[:400],
+            "deadline": S.iso(deadline), "member_ids": [m for m in members if m != user.id],
+            "tasks": tasks, "brief": brief}
+    call = {"id": "plan_project", "type": "function", "function": {"name": tool, "arguments": json.dumps(call_args, ensure_ascii=False)}}
+    return [call], A.reply_text(design, sched, members, deadline, user.timezone, user.ai_language or "en")
+
+
+A_DEFAULT_HOURS = 4.0
+
+
 def brain() -> str:
     s = get_settings()
     if C.enabled():
@@ -131,6 +212,22 @@ _plan_item = {"type": "object", "required": ["ref", "title"], "properties": {
 READ_TOOLS = {"read_github_repo"}
 
 TOOLS = [
+    {"type": "function", "function": {
+        "name": "plan_project",
+        "description": "Design and schedule a whole project from an idea: goal, scope, architecture, risks, tasks with "
+                       "estimates and dependencies, owners balanced across the team, and dates that fit the deadline. "
+                       "Use it whenever the user describes a new project or asks to plan a project (or a big part of one) "
+                       "from scratch, including from an attached file or repo. Don't write the tasks yourself.",
+        "parameters": {"type": "object", "required": ["idea"], "properties": {
+            "idea": {"type": "string", "description": "everything the user said about the project, in detailed English: "
+                                                      "what it is, features, tech, deliverables, who does what"},
+            "name": {"type": "string"},
+            "deadline": {"type": ["string", "null"], "description": "ISO 8601 with offset"},
+            "member_ids": {"type": "array", "items": {"type": "integer"}, "description": "teammates in the project, besides the user"},
+            "project_id": {"type": ["integer", "null"], "description": "set to plan inside an existing project"},
+            "constraints": {"type": "string", "description": "e.g. exams, busy days, required tech"},
+            "hours_per_day": {"type": ["number", "null"], "description": "focused hours each person can give per day; default 4"},
+        }}}},
     {"type": "function", "function": {
         "name": "read_github_repo",
         "description": "Read a public GitHub repository: description, languages, file tree, README and open issues. "
@@ -321,6 +418,9 @@ def execute(db: Session, user: User, tool: str, args: dict) -> str:
         t = S.create_task(db, user, int(args["project_id"]), depends_on=args.get("depends_on") or [], **kw)
         return f"created task #{t.id}"
     if tool == "create_plan":
+        if args.get("brief"):
+            proj = S.get_project(db, int(args["project_id"]), user)
+            proj.brief = ((proj.brief + "\n\n") if proj.brief else "") + str(args["brief"])[:20000]
         ids = _create_plan(db, user, int(args["project_id"]), args.get("tasks") or [], tz)
         return f"created tasks {ids}"
     if tool == "update_task":
@@ -342,6 +442,8 @@ def execute(db: Session, user: User, tool: str, args: dict) -> str:
     if tool == "create_project":
         p = S.create_project(db, user, args.get("name", ""), args.get("description", ""),
                              _dt(args.get("deadline"), tz), None, args.get("member_ids") or [])
+        if args.get("brief"):
+            p.brief = str(args["brief"])[:20000]
         if args.get("tasks"):
             ids = _create_plan(db, user, p.id, args["tasks"], tz)
             return f"created project #{p.id} with tasks {ids}"
@@ -437,6 +539,9 @@ How to plan a project or a chunk of work:
 6. Set due times at a sensible hour (e.g. 21:00 local), not midnight, unless the user says otherwise.
 
 Using the tools:
+- When the user describes a new project idea, or asks you to plan a project from scratch (also from a file or a repo),
+  call plan_project with a rich description of the idea. It designs, splits and schedules everything. If the deadline
+  or who's on the team is unknown and matters, ask one short question first; otherwise go ahead.
 - When they describe a project or a lot of work, call create_plan once (or create_project with tasks for a new project)
   instead of many create_task calls. Include estimate_hours, assignee_id, due_at and a short checklist for each task.
 - Your plan is checked before it's shown. If the check sends back problems, fix them all and call the tool again with
@@ -527,8 +632,17 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False, attachment
         reply = _chat_completion(messages, TOOLS, smart=smart)
     calls = [c for c in reply.get("tool_calls") or [] if c["function"]["name"] not in READ_TOOLS]
 
+    planned_text = ""
+    plan_call = next((c for c in calls if c["function"]["name"] == "plan_project"), None)
+    if plan_call:
+        try:
+            calls, planned_text = plan_project(db, user, _parse_args(plan_call["function"].get("arguments")), notes)
+        except (A.PlanError, S.ServiceError) as e:
+            calls, planned_text = [], getattr(e, "message", None) or str(e)
+        reply = {**reply, "content": planned_text}
+
     # A project manager's review: catch impossible dates, overload and vague tasks, and let the model fix them once.
-    issues = _check_calls(db, user, calls)
+    issues = [] if plan_call else _check_calls(db, user, calls)
     if issues:
         base_len = len(messages)
         messages.append({"role": "assistant", "content": reply.get("content") or None, "tool_calls": calls})
@@ -563,11 +677,14 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False, attachment
             db.add(action)
             result = _run_action(db, user, action)
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
-        try:
-            final = _chat_completion(messages, None, smart=smart)
-            content = (final.get("content") or "").strip() or content
-        except AIError:
-            pass
+        if not planned_text:
+            try:
+                final = _chat_completion(messages, None, smart=smart)
+                content = (final.get("content") or "").strip() or content
+            except AIError:
+                pass
+        else:
+            content = content.replace("Approve the card below.", "It's in your projects now.").replace("وافق على الكارت تحت.", "وموجودة في المشاريع دلوقتي.")
         content = content or "Done, the changes are in."
     elif calls:
         for call in calls:
