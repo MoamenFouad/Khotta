@@ -5,6 +5,7 @@ Works with any OpenAI-compatible provider. Defaults to Groq's free tier
 """
 
 import json
+import re
 import logging
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -13,6 +14,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import claude as C
 from . import files as F
 from . import github as GH
 from . import planning as P
@@ -63,7 +65,34 @@ def transcribe(audio: bytes, filename: str, content_type: str, hint: str = "", f
     return (r.json().get("text") or "").strip()
 
 
-def _chat_completion(messages: list[dict], tools: list[dict] | None) -> dict:
+def _chat_completion(messages: list[dict], tools: list[dict] | None, smart: bool = False) -> dict:
+    """One model call. Claude when its key is set (Groq as the backup), otherwise Groq."""
+    if C.enabled():
+        try:
+            return C.complete(messages, tools, smart=smart)
+        except C.ClaudeError as e:
+            if not get_settings().ai_api_key or e.status == 400:
+                raise AIError(e.status, e.message) from e
+            log.warning("Claude failed (%s), answering with Groq", e.status)
+    return _groq_completion(messages, tools)
+
+
+def brain() -> str:
+    s = get_settings()
+    if C.enabled():
+        return f"Claude ({s.anthropic_fast_model} for quick replies, {s.anthropic_smart_model} for planning)"
+    return f"Groq {s.ai_chat_model}"
+
+
+_PLANNING = re.compile(r"plan|خط[ةه]|قسم|split|divide|schedule|جدول|مشروع|project|deadline|ديدلاين|sprint|rebalance|وزع", re.I)
+
+
+def needs_planning(text: str, has_material: bool) -> bool:
+    """Send big jobs to the stronger model: files, repos, long requests, or planning words."""
+    return has_material or len(text) > 220 or bool(_PLANNING.search(text))
+
+
+def _groq_completion(messages: list[dict], tools: list[dict] | None) -> dict:
     s = get_settings()
     body: dict = {"model": s.ai_chat_model, "messages": messages, "temperature": 0.3}
     if tools:
@@ -477,15 +506,16 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False, attachment
         attachment.message_id = user_msg.id
         db.flush()
 
+    notes = [*_file_notes(db, user, attachment), *_repo_notes(text)]
+    smart = needs_planning(text, bool(notes))
     messages = [
         {"role": "system", "content": system_prompt(db, user)},
         *history,
-        *_file_notes(db, user, attachment),
-        *_repo_notes(text),
+        *notes,
         {"role": "user", "content": text},
     ]
 
-    reply = _chat_completion(messages, TOOLS)
+    reply = _chat_completion(messages, TOOLS, smart=smart)
     for _ in range(2):  # let the model read a repo, then decide
         reads = [c for c in reply.get("tool_calls") or [] if c["function"]["name"] in READ_TOOLS]
         if not reads:
@@ -494,7 +524,7 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False, attachment
         for call in reads:
             messages.append({"role": "tool", "tool_call_id": call["id"],
                              "content": run_read_tool(call["function"]["name"], _parse_args(call["function"].get("arguments")))})
-        reply = _chat_completion(messages, TOOLS)
+        reply = _chat_completion(messages, TOOLS, smart=smart)
     calls = [c for c in reply.get("tool_calls") or [] if c["function"]["name"] not in READ_TOOLS]
 
     # A project manager's review: catch impossible dates, overload and vague tasks, and let the model fix them once.
@@ -507,7 +537,7 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False, attachment
         for i, call in enumerate(calls):
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": feedback if i == 0 else "NOT APPLIED, see above."})
         try:
-            revised = _chat_completion(messages, TOOLS)
+            revised = _chat_completion(messages, TOOLS, smart=smart)
             new_calls = [c for c in revised.get("tool_calls") or [] if c["function"]["name"] not in READ_TOOLS]
             if new_calls:
                 calls, reply = new_calls, revised
@@ -534,7 +564,7 @@ def chat(db: Session, user: User, text: str, via_voice: bool = False, attachment
             result = _run_action(db, user, action)
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
         try:
-            final = _chat_completion(messages, None)
+            final = _chat_completion(messages, None, smart=smart)
             content = (final.get("content") or "").strip() or content
         except AIError:
             pass

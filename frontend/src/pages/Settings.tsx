@@ -11,6 +11,8 @@ function hourLabel(h: number) {
 }
 
 export default function Settings() {
+  const [brain, setBrain] = useState('')
+  useEffect(() => { api<{ brain: string }>('/api/ai/status').then((r) => setBrain(r.brain)).catch(() => {}) }, [])
   const { me, setMe, toast, signOut } = useApp()
   const [name, setName] = useState(me?.name || '')
   const [subscribed, setSubscribed] = useState(false)
@@ -62,6 +64,7 @@ export default function Settings() {
               <option value="ar">Egyptian Arabic</option>
             </select>
           </label>
+          {brain && <div className="row"><span className="grow">Model</span><span className="value" style={{ maxWidth: '62%', textAlign: 'right' }}>{brain}</span></div>}
         </div>
         <p className="footnote">When “Apply right away” is off, every task or change the assistant suggests waits for you to approve it. You can always talk in Arabic; tasks are written in English.</p>
       </section>

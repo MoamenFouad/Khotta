@@ -10,6 +10,9 @@ deadlines and dependencies, then reminds everyone with push notifications.
   transcribes it, an LLM with tool calling plans it: creates projects, splits work into
   tasks, balances load across the team, sets deadlines with a safety margin, links
   dependencies. Typing is there as a fallback.
+- **Claude as the brain (optional).** Add `ANTHROPIC_API_KEY` in Render's Environment and the
+  assistant switches to Claude: Haiku for quick replies, Sonnet for planning (files, repos,
+  whole projects). Groq still does speech-to-text and answers if Claude is unavailable.
 - **Live transcript.** While you talk, what the assistant hears appears on screen. Stop to check and
   fix the text before sending, or tap Send to send it straight away.
 - **Plans from files.** Attach a project brief as PDF, Word, PowerPoint, text or a photo, and the

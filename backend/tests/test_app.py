@@ -114,7 +114,7 @@ def _fake_llm(responses):
     """Answers in order, then keeps repeating the last answer (e.g. when the plan check asks for a fix)."""
     queue = list(responses)
 
-    def llm(messages, tools):
+    def llm(messages, tools, **kw):
         return queue.pop(0) if len(queue) > 1 else queue[0]
     return llm
 
@@ -242,7 +242,7 @@ def test_ai_reads_linked_repo_and_plans_project(c, team, monkeypatch):
         {"ref": "t2", "title": "Booking page", "depends_on_refs": ["t1"]},
     ]}
 
-    def llm(messages, tools):
+    def llm(messages, tools, **kw):
         seen.append(messages)
         return {"content": "Plan ready", "tool_calls": [{"id": "c1", "type": "function", "function": {
             "name": "create_project", "arguments": _j.dumps(args)}}]}
@@ -303,7 +303,7 @@ def test_plan_check_sends_problems_back_once(c, team, monkeypatch):
     ]}
     seen = []
 
-    def llm(messages, tools):
+    def llm(messages, tools, **kw):
         seen.append(list(messages))
         args = bad if len(seen) == 1 else good
         return {"content": "Plan", "tool_calls": [{"id": f"c{len(seen)}", "type": "function",
@@ -414,7 +414,7 @@ def test_chat_with_a_file_then_follow_up(c, team, monkeypatch):
     d.add_paragraph("Deliverable: a report and a demo. Grading: code 60%, report 40%.")
     buf = io.BytesIO(); d.save(buf)
     seen = []
-    monkeypatch.setattr(ai, "_chat_completion", lambda m, t: seen.append(list(m)) or {"content": "Here's a plan."})
+    monkeypatch.setattr(ai, "_chat_completion", lambda m, t, **k: seen.append(list(m)) or {"content": "Here's a plan."})
     r = c.post("/api/ai/chat-file", headers=H(mo["token"]),
                files={"file": ("compilers.docx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
                data={"text": ""})
@@ -452,3 +452,50 @@ def test_live_transcript_uses_the_fast_model(c, team, monkeypatch):
     assert used == [True, False]
     # Too little audio for a preview is just empty, not an error
     assert c.post("/api/ai/transcribe", headers=H(mo["token"]), files={"audio": ("v.m4a", b"0" * 10, "audio/mp4")}, data={"quick": "true"}).json() == {"text": ""}
+
+
+def test_claude_translation_round_trip():
+    from app import claude
+    msgs = [
+        {"role": "system", "content": "You are Khotta."},
+        {"role": "assistant", "content": "leftover greeting"},  # can't start with assistant: dropped
+        {"role": "user", "content": "plan it"},
+        {"role": "user", "content": "with Nour"},             # merged into one user turn
+        {"role": "system", "content": "file text here"},
+        {"role": "assistant", "content": None, "tool_calls": [{"id": "t1", "type": "function",
+            "function": {"name": "create_plan", "arguments": '{"project_id": 3, "tasks": []}'}}]},
+        {"role": "tool", "tool_call_id": "t1", "content": "NOT APPLIED"},
+    ]
+    body = claude.to_anthropic(msgs, ai.TOOLS)
+    assert body["system"] == "You are Khotta.\n\nfile text here"
+    assert [m["role"] for m in body["messages"]] == ["user", "assistant", "user"]
+    assert len(body["messages"][0]["content"]) == 2
+    assert body["messages"][1]["content"][0] == {"type": "tool_use", "id": "t1", "name": "create_plan", "input": {"project_id": 3, "tasks": []}}
+    assert body["messages"][2]["content"][0]["type"] == "tool_result"
+    assert {t["name"] for t in body["tools"]} >= {"create_plan", "read_github_repo"}
+    out = claude.from_anthropic({"content": [{"type": "text", "text": "Done."},
+                                             {"type": "tool_use", "id": "u1", "name": "update_task", "input": {"task_id": 5}}]})
+    assert out["content"] == "Done." and out["tool_calls"][0]["function"]["name"] == "update_task"
+
+
+def test_claude_is_used_when_its_key_is_set(c, team, monkeypatch):
+    from app import claude
+    from app.config import get_settings
+    mo = team["Mo"]
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "sk-ant-test")
+    c.delete("/api/ai/messages", headers=H(mo["token"]))  # no earlier file in the conversation
+    calls = []
+    monkeypatch.setattr(claude, "complete", lambda m, t, smart=False: calls.append(smart) or {"content": "Hi from Claude"})
+    r = c.post("/api/ai/chat", headers=H(mo["token"]), json={"text": "who is free tomorrow?"})
+    assert r.json()["assistant"]["content"] == "Hi from Claude" and calls == [False]
+    c.post("/api/ai/chat", headers=H(mo["token"]), json={"text": "اعمل خطة للمشروع ده"})
+    assert calls[-1] is True  # planning goes to the stronger model
+    assert "Claude" in c.get("/api/ai/status", headers=H(mo["token"])).json()["brain"]
+
+    # If Claude is down, Groq answers instead
+    def down(m, t, smart=False):
+        raise claude.ClaudeError(503, "down")
+    monkeypatch.setattr(claude, "complete", down)
+    monkeypatch.setattr(get_settings(), "ai_api_key", "gsk-test")
+    monkeypatch.setattr(ai, "_groq_completion", lambda m, t: {"content": "Hi from Groq"})
+    assert c.post("/api/ai/chat", headers=H(mo["token"]), json={"text": "hello"}).json()["assistant"]["content"] == "Hi from Groq"

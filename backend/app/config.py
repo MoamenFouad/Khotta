@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     ai_stt_model: str = "whisper-large-v3"
     # Faster model for the live transcript while you talk (its own rate limit bucket)
     ai_stt_fast_model: str = "whisper-large-v3-turbo"
+    # Claude as the brain (optional). When the key is set, Claude answers and Groq is the backup.
+    anthropic_api_key: str = ""
+    anthropic_fast_model: str = "claude-haiku-5-5"     # quick questions and edits
+    anthropic_smart_model: str = "claude-sonnet-5-5"   # planning: files, repos, whole projects
     # Reads text from attached images
     ai_vision_model: str = "meta-llama/llama-4-scout-17b-16e-instruct"
     # Optional: lets the assistant read GitHub repos past the 60-an-hour anonymous limit

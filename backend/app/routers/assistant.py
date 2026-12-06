@@ -50,6 +50,11 @@ def chat(body: ChatIn, user: User = Depends(current_user), db: Session = Depends
     return _wrap(lambda: ai.chat(db, user, body.text, via_voice=body.via_voice))
 
 
+@router.get("/ai/status")
+def status(user: User = Depends(current_user)):
+    return {"brain": ai.brain()}
+
+
 @router.post("/ai/transcribe")
 def transcribe(audio: UploadFile = File(...), quick: bool = Form(False),
                user: User = Depends(current_user), db: Session = Depends(get_db)):

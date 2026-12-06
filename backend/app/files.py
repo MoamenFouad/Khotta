@@ -95,19 +95,30 @@ def _pptx(data: bytes) -> tuple[str, str]:
     return "\n\n".join(out), f"slides, {len(prs.slides)}"
 
 
+IMAGE_PROMPT = ("Copy all the text in this image exactly, keeping lists, tables and dates. "
+                "If it's a diagram or a whiteboard, describe its parts and how they connect. No commentary.")
+
+
 def _image(data: bytes, content_type: str) -> tuple[str, str]:
+    from . import claude as C
     s = get_settings()
-    if not s.ai_api_key:
-        raise FileError("Reading images needs the AI key.")
     mime = content_type if content_type.startswith("image/") else "image/jpeg"
     url = f"data:{mime};base64,{base64.b64encode(data).decode()}"
+    if C.enabled() and mime in ("image/jpeg", "image/png", "image/gif", "image/webp"):
+        try:
+            text = C.read_image(url, IMAGE_PROMPT)
+            if text:
+                return text, "image"
+        except (C.ClaudeError, httpx.HTTPError):
+            pass  # fall back to Groq below
+    if not s.ai_api_key:
+        raise FileError("Reading images needs the AI key.")
     body = {
         "model": s.ai_vision_model,
         "temperature": 0,
         "max_completion_tokens": 2000,
         "messages": [{"role": "user", "content": [
-            {"type": "text", "text": "Copy all the text in this image exactly, keeping lists, tables and dates. "
-                                     "If it's a diagram or a whiteboard, describe its parts and how they connect. No commentary."},
+            {"type": "text", "text": IMAGE_PROMPT},
             {"type": "image_url", "image_url": {"url": url}},
         ]}],
     }
