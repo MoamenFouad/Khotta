@@ -491,3 +491,20 @@ h1, h2, h3, p { margin: 0; }
 .mention-list button { display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 9px 16px; font-size: 16px; color: var(--label); text-align: left; }
 .mention-list button.on, .mention-list button:active { background: rgba(0, 122, 255, 0.1); }
 .mention-empty { margin: 0; padding: 10px 16px; font-size: 14px; color: var(--label2); background: #F9F9FB; border-top: 0.5px solid var(--sep); }
+
+/* Deadlines list on the Projects page */
+.dl-list .dl-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; color: var(--label); text-decoration: none; position: relative; }
+.dl-list .dl-row + .dl-row::before { content: ''; position: absolute; top: 0; left: 72px; right: 0; border-top: 0.5px solid var(--sep); }
+.dl-date { flex: none; width: 44px; height: 48px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #F2F2F7; line-height: 1; }
+.dl-date small { font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--label2); }
+.dl-date b { font-size: 21px; font-weight: 600; margin-top: 3px; }
+.dl-date.red { background: #FFEBEA; } .dl-date.red small, .dl-date.red b { color: var(--red-text); }
+.dl-date.orange { background: #FFF4E5; } .dl-date.orange small { color: var(--orange-text); }
+.dl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.dl-top { display: flex; align-items: baseline; gap: 8px; }
+.dl-name { flex: 1; min-width: 0; font-size: 16px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-left { flex: none; font-size: 13px; font-weight: 600; color: var(--label2); }
+.dl-left.red { color: var(--red-text); } .dl-left.orange { color: var(--orange-text); }
+.dl-bar { height: 4px; border-radius: 2px; background: #E5E5EA; overflow: hidden; }
+.dl-bar i { display: block; height: 100%; border-radius: 2px; }
+.dl-sub { font-size: 13px; color: var(--label2); }

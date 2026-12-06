@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, type Project, type Summary } from '../api'
 import { Empty, I, Ring, Sheet, SheetNav, Spinner } from '../components'
 import { useApp } from '../store'
-import { PROJECT_COLORS, daysLeft, dueLabel, fromLocalInput, shortDate } from '../util'
+import { PROJECT_COLORS, daysLeft, dueLabel, fromLocalInput } from '../util'
 
 export function deadlineText(iso: string | null) {
   const d = daysLeft(iso)
@@ -52,7 +52,6 @@ export default function Projects() {
 
   const shown = (list || []).filter((p) => (archived || p.status === 'active') && p.name.toLowerCase().includes(q.trim().toLowerCase()))
   const withDeadline = shown.filter((p) => p.deadline && (daysLeft(p.deadline) ?? -1) >= 0).sort((a, b) => +new Date(a.deadline!) - +new Date(b.deadline!))
-  const maxDays = Math.max(7, ...withDeadline.map((p) => daysLeft(p.deadline) || 0))
   const my = summary?.my
 
   const tiles = [
@@ -114,18 +113,29 @@ export default function Projects() {
       {withDeadline.length > 0 && (
         <section className="section">
           <h2 className="section-title">Deadlines</h2>
-          <div className="card" style={{ borderRadius: 12 }}>
-            <div className="deadline-line" role="img" aria-label={withDeadline.map((p) => `${p.name} in ${daysLeft(p.deadline)} days`).join(', ')}>
-              <span className="track" /><span className="now" />
-              {withDeadline.map((p) => <span key={p.id} className="pt" style={{ left: `${6 + 88 * ((daysLeft(p.deadline) || 0) / maxDays)}%`, background: p.color }} />)}
-            </div>
-            <div className="deadline-labels">
-              {withDeadline.map((p) => (
-                <span key={p.id} style={{ left: `${6 + 88 * ((daysLeft(p.deadline) || 0) / maxDays)}%`, color: '#3C3C43' }}>
-                  {shortDate(p.deadline).split(' ').slice(0, 2).join(' ')}<br /><span style={{ position: 'static', fontWeight: 400, color: '#6C6C70', transform: 'none' }}>{p.name.split(' ')[0]}</span>
-                </span>
-              ))}
-            </div>
+          <div className="list dl-list">
+            {withDeadline.slice(0, 6).map((p) => {
+              const left = daysLeft(p.deadline) ?? 0
+              const d = new Date(p.deadline!)
+              const tone = left <= 2 ? 'red' : left <= 7 ? 'orange' : 'calm'
+              const pct = p.task_count ? Math.round((p.done_count / p.task_count) * 100) : 0
+              return (
+                <Link key={p.id} to={`/projects/${p.id}`} className="dl-row">
+                  <span className={`dl-date ${tone}`} aria-hidden="true">
+                    <small>{d.toLocaleDateString('en-US', { month: 'short' }).toUpperCase()}</small>
+                    <b>{d.getDate()}</b>
+                  </span>
+                  <span className="dl-main">
+                    <span className="dl-top">
+                      <span className="dl-name" dir="auto">{p.name}</span>
+                      <span className={`dl-left ${tone}`}>{countdown(left)}</span>
+                    </span>
+                    <span className="dl-bar" aria-hidden="true"><i style={{ width: `${p.task_count ? Math.max(pct, 2) : 0}%`, background: p.color }} /></span>
+                    <span className="dl-sub">{p.task_count ? `${p.done_count} of ${p.task_count} done` : 'No tasks yet'} · {d.toLocaleDateString('en-US', { weekday: 'short' })} {d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>
+                  </span>
+                </Link>
+              )
+            })}
           </div>
         </section>
       )}
@@ -171,4 +181,14 @@ export default function Projects() {
       </Sheet>
     </main>
   )
+}
+
+
+/** "Today", "Tomorrow", "In 5 days", "In 3 weeks", "In 9 months" */
+function countdown(days: number): string {
+  if (days <= 0) return 'Today'
+  if (days === 1) return 'Tomorrow'
+  if (days < 14) return `In ${days} days`
+  if (days < 60) return `In ${Math.round(days / 7)} weeks`
+  return `In ${Math.round(days / 30)} months`
 }
