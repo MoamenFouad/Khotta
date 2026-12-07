@@ -9,7 +9,8 @@ from .. import roast
 from ..auth import current_user
 from ..db import get_db
 from ..models import Activity, Project, ProjectMember, Task, User, Workspace, WorkspaceMember, utcnow
-from ..services import ServiceError, iso, task_out, user_out, user_projects, workspace_id_for, workspace_users
+from ..services import (ServiceError, assigned_to, iso, share_hours, task_out, user_out, user_projects,
+                        workspace_id_for, workspace_users)
 
 router = APIRouter(prefix="/api/team", tags=["team"])
 
@@ -29,7 +30,7 @@ def team(user: User = Depends(current_user), db: Session = Depends(get_db)):
                             .where(WorkspaceMember.workspace_id == wid)).all())
     people = []
     for u in workspace_users(db, wid):
-        mine = [t for t in open_tasks if t.assignee_id == u.id]
+        mine = [t for t in open_tasks if u.id in t.assignee_ids]
         people.append({
             **user_out(u),
             "team_role": roles.get(u.id, "member"),
@@ -37,11 +38,11 @@ def team(user: User = Depends(current_user), db: Session = Depends(get_db)):
             "in_progress": sum(1 for t in mine if t.status == "in_progress"),
             "overdue": sum(1 for t in mine if t.due_at and t.due_at < now),
             "due_this_week": sum(1 for t in mine if t.due_at and now <= t.due_at <= week),
-            "hours": round(sum(t.estimate_hours or 0 for t in mine), 1),
+            "hours": round(sum(share_hours(t, 0) for t in mine), 1),
             "roast_ok": bool(u.roast_ok),
             "last_active": iso(roast.last_active(db, u.id)),
         })
-    unassigned = sum(1 for t in open_tasks if t.assignee_id is None)
+    unassigned = sum(1 for t in open_tasks if not t.assignee_ids)
     return {"team": {"id": ws.id, "name": ws.name, "invite_code": ws.invite_code},
             "people": people, "unassigned": unassigned}
 
@@ -65,7 +66,7 @@ def summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
         select(Task).join(Project, Project.id == Task.project_id)
         .where(Project.workspace_id == wid, Project.status == "active")
     ).all()
-    mine = [t for t in all_tasks if t.assignee_id == user.id]
+    mine = [t for t in all_tasks if user.id in t.assignee_ids]
 
     day_start, day_end = _local_day_bounds(tz)
     done_today = [t for t in mine if t.completed_at and day_start <= t.completed_at < day_end]
@@ -100,8 +101,9 @@ def summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
         s, e = _local_day_bounds(tz, offset)
         per = {}
         for t in open_all:
-            if t.assignee_id and t.due_at and s <= t.due_at < e:
-                per[t.assignee_id] = per.get(t.assignee_id, 0) + (t.estimate_hours or 1)
+            if t.due_at and s <= t.due_at < e:
+                for uid in t.assignee_ids:
+                    per[uid] = per.get(uid, 0) + share_hours(t, 1)
         local = s.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(tz))
         days.append({"date": local.date().isoformat(), "hours": {str(k): round(v, 1) for k, v in per.items()}})
 
@@ -122,7 +124,7 @@ def summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
             "on_time_pct": round(100 * len(on_time) / len(timed)) if timed else None,
             "late_week": len(timed) - len(on_time),
             "open": len(open_all),
-            "unassigned": sum(1 for t in open_all if t.assignee_id is None),
+            "unassigned": sum(1 for t in open_all if not t.assignee_ids),
             "review_waiting": sum(1 for t in open_all if t.status == "review" and t.project_id in admin_projects),
         },
         "hours_by_day": days,
@@ -156,7 +158,7 @@ def my_tasks(user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Open tasks assigned to me in active projects, soonest first."""
     rows = db.scalars(
         select(Task).join(Project, Project.id == Task.project_id)
-        .where(Task.assignee_id == user.id, Task.status != "done", Project.status == "active")
+        .where(assigned_to(user.id), Task.status != "done", Project.status == "active")
     ).all()
     rank = {"urgent": 0, "high": 1, "medium": 2, "low": 3}
     far = utcnow() + timedelta(days=3650)

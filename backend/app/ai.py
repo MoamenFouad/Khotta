@@ -124,7 +124,7 @@ def plan_project(db: Session, user: User, args: dict, notes: list[dict]) -> tupl
     names = _names(db, user)
     skills = []
     for uid in members:
-        done = db.scalars(select(Task.title).where(Task.assignee_id == uid, Task.status == "done")
+        done = db.scalars(select(Task.title).where(S.assigned_to(uid), Task.status == "done")
                           .order_by(Task.completed_at.desc()).limit(3)).all()
         if done:
             skills.append(f"{names.get(uid, uid)}: {', '.join(done)}")
@@ -140,6 +140,7 @@ def plan_project(db: Session, user: User, args: dict, notes: list[dict]) -> tupl
     sched = A.schedule(design["tasks"], members, existing, user.timezone, deadline, max(1.0, min(10.0, hpd)))
     brief = A.brief_markdown(design, sched, members)
     tasks = [{"ref": t["ref"], "title": t["title"], "assignee_id": t["assignee_id"],
+              **({"assignee_ids": t["assignee_ids"]} if len(t.get("assignee_ids") or []) > 1 else {}),
               "start_at": S.iso(t["start_at"]), "due_at": S.iso(t["due_at"]), "estimate_hours": t["estimate_hours"],
               "priority": t["priority"], "depends_on_refs": t["depends_on_refs"], "checklist": t["checklist"]}
              for t in sched["tasks"]]
@@ -192,7 +193,10 @@ def _groq_completion(messages: list[dict], tools: list[dict] | None) -> dict:
 _task_fields = {
     "title": {"type": "string"},
     "description": {"type": "string"},
-    "assignee_id": {"type": ["integer", "null"], "description": "user id from the team list"},
+    "assignee_id": {"type": ["integer", "null"], "description": "user id from the team list, for one person"},
+    "assignee_ids": {"type": ["array", "null"], "items": {"type": "integer"},
+                     "description": "several people sharing the task (user ids). Replaces everyone currently on it."},
+    "assign_all": {"type": "boolean", "description": "put everyone in the project on this task"},
     "due_at": {"type": ["string", "null"], "description": "ISO 8601 with the user's UTC offset, e.g. 2026-12-07T18:00:00+02:00"},
     "priority": {"type": "string", "enum": ["low", "medium", "high", "urgent"]},
     "estimate_hours": {"type": ["number", "null"], "description": "focused hours of work, 2 to 8 is a good task size"},
@@ -331,18 +335,26 @@ def describe(db: Session, user: User, tool: str, args: dict) -> str:
     """Human-readable line for an approval card."""
     names = _names(db, user)
     who = lambda uid: names.get(uid, "unassigned") if uid else "unassigned"  # noqa: E731
+
+    def people(a: dict) -> str:
+        if a.get("assign_all") or a.get("assignee_ids") == "all":
+            return "everyone"
+        ids = a.get("assignee_ids")
+        if ids:
+            return ", ".join(who(i).split()[0] for i in ids)
+        return who(a.get("assignee_id"))
     proj = lambda pid: (db.get(Project, pid).name if pid and db.get(Project, pid) else f"#{pid}")  # noqa: E731
     task = lambda tid: (db.get(Task, tid).title if tid and db.get(Task, tid) else f"#{tid}")  # noqa: E731
     tz = user.timezone
     if tool == "create_task":
-        return f"New task in {proj(args.get('project_id'))}: “{args.get('title')}” → {who(args.get('assignee_id'))}, {_when(args.get('due_at'), tz)}"
+        return f"New task in {proj(args.get('project_id'))}: “{args.get('title')}” → {people(args)}, {_when(args.get('due_at'), tz)}"
     def plan_lines(items):
         out = []
         for t in items or []:
             dep = f" (after {', '.join(t.get('depends_on_refs') or [])})" if t.get("depends_on_refs") else ""
             est = f", {t['estimate_hours']:g}h" if t.get("estimate_hours") else ""
             steps = f" · {len(t['checklist'])} steps" if t.get("checklist") else ""
-            out.append(f"• [{t.get('ref')}] {t.get('title')} → {who(t.get('assignee_id'))}, {_when(t.get('due_at'), tz)}{est}{dep}{steps}")
+            out.append(f"• [{t.get('ref')}] {t.get('title')} → {people(t)}, {_when(t.get('due_at'), tz)}{est}{dep}{steps}")
         return out
 
     if tool == "create_plan":
@@ -353,8 +365,8 @@ def describe(db: Session, user: User, tool: str, args: dict) -> str:
         changes = []
         if "status" in args:
             changes.append(f"move to {S.STATUS_LABEL.get(args['status'], args['status'])}")
-        if "assignee_id" in args:
-            changes.append(f"assign to {who(args['assignee_id'])}")
+        if args.get("assign_all") or "assignee_ids" in args or "assignee_id" in args:
+            changes.append(f"assign to {people(args)}")
         if "due_at" in args:
             changes.append(f"due {_when(args['due_at'], tz)}")
         if "priority" in args:
@@ -388,7 +400,8 @@ def describe(db: Session, user: User, tool: str, args: dict) -> str:
     return tool
 
 
-_TASK_KEYS = ("title", "description", "assignee_id", "due_at", "priority", "estimate_hours", "status", "start_at")
+_TASK_KEYS = ("title", "description", "assignee_id", "assignee_ids", "assign_all", "due_at", "priority",
+              "estimate_hours", "status", "start_at")
 
 
 def _create_plan(db: Session, user: User, pid: int, items: list[dict], tz: str) -> list[int]:
@@ -488,20 +501,20 @@ def build_context(db: Session, user: User) -> str:
         open_tasks = [t for t in tasks if t.status != "done"]
         lines.append(f"  {len(done)} done, {len(open_tasks)} open")
         for t in sorted(done, key=lambda x: x.completed_at or x.created_at)[-3:]:
-            if t.assignee_id:
-                recent_done.setdefault(t.assignee_id, []).append(t.title)
+            for uid in t.assignee_ids:
+                recent_done.setdefault(uid, []).append(t.title)
         for t in open_tasks[:40]:
             due = local(t.due_at) if t.due_at else "no due"
             late = " OVERDUE" if t.due_at and t.due_at < now else ""
             deps = S.dependencies_of(db, t.id)
             dep = f" waits_for {deps}" if deps else ""
             est = f"; {t.estimate_hours:g}h" if t.estimate_hours else "; no estimate"
-            who = names.get(t.assignee_id, "unassigned") if t.assignee_id else "unassigned"
+            who = " + ".join(names.get(u, str(u)) for u in t.assignee_ids) or "unassigned"
             lines.append(f"  · task {t.id} [{t.status}] «{t.title}» → {who}; due {due}{late}{est}; {t.priority}{dep}")
-            if t.assignee_id:
-                load[t.assignee_id] = load.get(t.assignee_id, 0) + 1
+            for uid in t.assignee_ids:
+                load[uid] = load.get(uid, 0) + 1
                 if t.due_at and t.due_at <= week:
-                    hours[t.assignee_id] = hours.get(t.assignee_id, 0) + (t.estimate_hours or 2)
+                    hours[uid] = hours.get(uid, 0) + S.share_hours(t)
         if open_tasks:
             try:
                 sched = P.schedule(db, p, user.timezone)
@@ -544,6 +557,10 @@ Using the tools:
   or who's on the team is unknown and matters, ask one short question first; otherwise go ahead.
 - When they describe a project or a lot of work, call create_plan once (or create_project with tasks for a new project)
   instead of many create_task calls. Include estimate_hours, assignee_id, due_at and a short checklist for each task.
+- A task can have several people. Use assignee_ids for a shared task, and assign_all=true when the user says
+  everyone, all of us, kolena or the whole team. Most tasks should still have one owner; share only work that's
+  really done together (a presentation rehearsal, a final review) or that the user asked to share.
+  A shared task's estimate is the total, split between the people on it.
 - Your plan is checked before it's shown. If the check sends back problems, fix them all and call the tool again with
   the full corrected plan. If a flagged point is intentional, keep it and say why in one line.
 - You can read public GitHub repos. When the user shares a repo link, its summary is added to the conversation;

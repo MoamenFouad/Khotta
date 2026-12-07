@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, type Timeline as TL, type TimelineTask } from './api'
-import { Avatar, I, Spinner, personColor } from './components'
+import { AvatarStack, I, Spinner, assigneesOf, personColor } from './components'
 import { useApp } from './store'
 
 const DAY = 86400000
@@ -24,7 +24,7 @@ export function Timeline({ projectId, projectName, version, mineOnly, onOpen }: 
     api<TL>(`/api/projects/${projectId}/timeline`).then(setData).catch((e) => toast((e as Error).message))
   }, [projectId, version, toast])
 
-  const tasks = useMemo(() => (data?.tasks || []).filter((t) => !mineOnly || t.assignee_id === me?.id), [data, mineOnly, me])
+  const tasks = useMemo(() => (data?.tasks || []).filter((t) => !mineOnly || (!!me && assigneesOf(t).includes(me.id))), [data, mineOnly, me])
   const dw = zoom === 'week' ? 46 : 18
 
   const range = useMemo(() => {
@@ -51,12 +51,16 @@ export function Timeline({ projectId, projectName, version, mineOnly, onOpen }: 
   const rowOf = new Map(tasks.map((t, i) => [t.id, i]))
   const todayX = x(Date.now())
   const deadlineX = data.deadline ? x(data.deadline) : null
-  const owners = [...new Set(tasks.map((t) => t.assignee_id).filter((v): v is number => !!v))]
+  const owners = [...new Set(tasks.flatMap((t) => assigneesOf(t)))]
 
   const barStyle = (t: TimelineTask) => {
     const left = x(t.start)
     const w = Math.max(dw * 0.7, x(t.end) - left)
-    const base = t.assignee_id ? personColor(t.assignee_id) : '#8E8E93'
+    const ids = assigneesOf(t)
+    // A shared task shows each person's colour side by side.
+    const base = ids.length > 1
+      ? `linear-gradient(90deg, ${ids.map((id, i) => `${personColor(id)} ${(i * 100) / ids.length}% ${((i + 1) * 100) / ids.length}%`).join(', ')})`
+      : ids.length ? personColor(ids[0]) : '#8E8E93'
     const bg = t.status === 'done' ? '#E5F6EA' : t.late ? '#FF3B30' : base
     return { left, width: w, top: HEAD + (rowOf.get(t.id) || 0) * ROW + 6, background: bg }
   }
@@ -119,7 +123,7 @@ export function Timeline({ projectId, projectName, version, mineOnly, onOpen }: 
                   <button key={t.id} className={`tl-bar ${done ? 'done' : ''} ${t.critical ? 'crit' : ''} ${t.estimated ? 'est' : ''}`}
                     style={{ left: st.left, width: st.width, top: st.top, background: st.background }}
                     onClick={() => onOpen(t.id)}
-                    aria-label={`${t.title}, ${done ? 'done' : t.late ? 'overdue' : t.at_risk ? 'at risk' : ''}${t.critical ? ', on the critical path' : ''}`}>
+                    aria-label={`${t.title}${assigneesOf(t).length ? `, ${assigneesOf(t).map((id) => (people[id]?.name || '').split(' ')[0]).join(' and ')}` : ''}, ${done ? 'done' : t.late ? 'overdue' : t.at_risk ? 'at risk' : ''}${t.critical ? ', on the critical path' : ''}`}>
                     {done ? <I.check size={14} color="#248A3D" /> : inside && <span dir="auto">{t.title}</span>}
                     {!inside && !done && <span className="tl-out" dir="auto">{t.title}{t.late ? ' · overdue' : t.at_risk ? ' · at risk' : ''}</span>}
                     {done && <span className="tl-out done" dir="auto">{t.title}</span>}
@@ -164,7 +168,7 @@ export function Timeline({ projectId, projectName, version, mineOnly, onOpen }: 
                 <span key={id} style={{ display: 'contents' }}>
                   {i > 0 && <span className="arrow" aria-hidden="true">→</span>}
                   <button className={`chip ${t.late ? 'late' : ''}`} onClick={() => onOpen(id)}>
-                    <Avatar id={t.assignee_id} name={people[t.assignee_id || 0]?.name} size={18} />
+                    <AvatarStack ids={assigneesOf(t)} size={18} />
                     <span dir="auto">{t.title}</span>
                   </button>
                 </span>

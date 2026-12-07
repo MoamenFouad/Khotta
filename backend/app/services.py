@@ -7,7 +7,7 @@ behave the same whether you tap a button or say it out loud.
 import re
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .models import (
@@ -18,6 +18,7 @@ from .models import (
     Project,
     ProjectMember,
     Task,
+    TaskAssignee,
     TaskComment,
     TaskDependency,
     User,
@@ -153,6 +154,7 @@ def task_out(db: Session, t: Task) -> dict:
         "status": t.status,
         "priority": t.priority,
         "assignee_id": t.assignee_id,
+        "assignee_ids": t.assignee_ids,
         "due_at": iso(t.due_at),
         "estimate_hours": t.estimate_hours,
         "start_at": iso(t.start_at),
@@ -262,31 +264,92 @@ def remove_member(db: Session, user: User, project_id: int, member_id: int) -> N
         if len(admins) <= 1:
             raise ServiceError(400, "A project needs at least one admin")
     db.delete(m)
-    for t in db.scalars(select(Task).where(Task.project_id == project_id, Task.assignee_id == member_id)):
-        t.assignee_id = None
+    for t in db.scalars(select(Task).where(Task.project_id == project_id, assigned_to(member_id))):
+        _set_assignees(db, t, [u for u in t.assignee_ids if u != member_id])
     log_activity(db, project_id, user, "member_removed", str(member_id))
 
 
 # ---------- tasks ----------
 
-def _check_assignee(db: Session, project_id: int, assignee_id: int | None):
-    if assignee_id is None:
+def assigned_to(user_id: int):
+    """SQL condition: the task has this person on it (alone or with others)."""
+    return or_(Task.assignee_id == user_id,
+               Task.id.in_(select(TaskAssignee.task_id).where(TaskAssignee.user_id == user_id)))
+
+
+def share_hours(t: Task, default: float = 2) -> float:
+    """A shared task's estimate is split between the people on it."""
+    return (t.estimate_hours or default) / max(1, len(t.assignee_ids))
+
+
+def resolve_assignees(db: Session, project_id: int, assignee_id=None, assignee_ids=None, assign_all=False) -> list[int] | None:
+    """Turn what the caller sent into a checked list of people, or None if it didn't say.
+
+    assign_all (or "all" in assignee_ids) means every member of the project."""
+    members = project_member_ids(db, project_id)
+    if assign_all or (isinstance(assignee_ids, (list, tuple)) and "all" in assignee_ids) or assignee_ids == "all":
+        return sorted(members, key=lambda u: (u != assignee_id, u))
+    if assignee_ids == [] and assignee_id is not None:
+        assignee_ids = None  # an empty list next to a single id means that one person
+    if assignee_ids is not None:
+        ids = []
+        for x in assignee_ids:
+            try:
+                x = int(x)
+            except (TypeError, ValueError):
+                raise ServiceError(400, "Assignees must be user ids") from None
+            if x not in ids:
+                ids.append(x)
+    elif assignee_id is not None:
+        ids = [int(assignee_id)]
+    else:
+        return None
+    for x in ids:
+        if x not in members:
+            raise ServiceError(400, "Everyone assigned must be a member of the project")
+    return ids
+
+
+def _set_assignees(db: Session, t: Task, ids: list[int]) -> list[int]:
+    """Replace who's on the task. Returns the people newly added."""
+    before = set(t.assignee_ids)
+    keep = {a.user_id: a for a in t.assignee_links}
+    for uid, link in keep.items():
+        if uid not in ids:
+            t.assignee_links.remove(link)
+    db.flush()  # delete removed rows before re-adding anyone, so primary keys never clash
+    for i, uid in enumerate(ids):
+        if uid in keep:
+            keep[uid].position = i
+        else:
+            t.assignee_links.append(TaskAssignee(user_id=uid, position=i))
+    t.assignee_links.sort(key=lambda a: a.position)
+    t.assignee_id = ids[0] if ids else None
+    db.flush()
+    return [u for u in ids if u not in before]
+
+
+def _notify_assigned(db: Session, actor: User, task: Task, new_ids: list[int]):
+    if not new_ids:
         return
-    if assignee_id not in project_member_ids(db, project_id):
-        raise ServiceError(400, "The assignee must be a member of the project")
-
-
-def _notify_assigned(db: Session, actor: User, task: Task):
-    if task.assignee_id and task.assignee_id != actor.id:
-        project = db.get(Project, task.project_id)
-        notify(db, task.assignee_id, "task_assigned", "New task for you",
-               f"{actor.name} assigned you “{task.title}” in {project.name}", f"/projects/{task.project_id}?task={task.id}")
+    project = db.get(Project, task.project_id)
+    names = {u.id: u.name.split()[0] for u in db.scalars(select(User).where(User.id.in_(task.assignee_ids)))}
+    for uid in new_ids:
+        if uid == actor.id:
+            continue
+        others = [names[o] for o in task.assignee_ids if o != uid and o in names]
+        with_ = ""
+        if others:
+            with_ = " with " + (", ".join(others[:-1]) + " and " + others[-1] if len(others) > 1 else others[0])
+        notify(db, uid, "task_assigned", "New task for you",
+               f"{actor.name} assigned you “{task.title}”{with_} in {project.name}", f"/projects/{task.project_id}?task={task.id}")
 
 
 def create_task(db: Session, user: User, project_id: int, title: str, description: str = "",
                 assignee_id: int | None = None, due_at=None, priority: str = "medium",
                 status: str = "todo", estimate_hours: float | None = None,
-                depends_on: list[int] | None = None, start_at=None) -> Task:
+                depends_on: list[int] | None = None, start_at=None,
+                assignee_ids: list[int] | None = None, assign_all: bool = False) -> Task:
     get_project(db, project_id, user)
     title = (title or "").strip()
     if not title:
@@ -295,25 +358,27 @@ def create_task(db: Session, user: User, project_id: int, title: str, descriptio
         raise ServiceError(400, f"Status must be one of {TASK_STATUSES}")
     if priority not in PRIORITIES:
         raise ServiceError(400, f"Priority must be one of {PRIORITIES}")
-    _check_assignee(db, project_id, assignee_id)
+    ids = resolve_assignees(db, project_id, assignee_id, assignee_ids, assign_all) or []
     last = db.scalar(select(Task.position).where(Task.project_id == project_id, Task.status == status)
                      .order_by(Task.position.desc()).limit(1)) or 0
-    t = Task(project_id=project_id, title=title, description=description or "", assignee_id=assignee_id,
+    t = Task(project_id=project_id, title=title, description=description or "",
              due_at=parse_dt(due_at), start_at=parse_dt(start_at), priority=priority, status=status, estimate_hours=estimate_hours,
              position=last + 1, created_by=user.id, completed_at=utcnow() if status == "done" else None)
     db.add(t)
     db.flush()
+    new_ids = _set_assignees(db, t, ids)
     for dep in depends_on or []:
         add_dependency(db, user, t.id, int(dep))
     log_activity(db, project_id, user, "task_created", t.title, t.id)
-    _notify_assigned(db, user, t)
+    _notify_assigned(db, user, t, new_ids)
     return t
 
 
 def update_task(db: Session, user: User, task_id: int, **fields) -> Task:
     t = get_task(db, task_id, user)
     project = db.get(Project, t.project_id)
-    old_status, old_assignee = t.status, t.assignee_id
+    old_status = t.status
+    new_ids: list[int] | None = None
 
     if fields.get("title") is not None:
         if not fields["title"].strip():
@@ -325,9 +390,13 @@ def update_task(db: Session, user: User, task_id: int, **fields) -> Task:
         if fields["priority"] not in PRIORITIES:
             raise ServiceError(400, f"Priority must be one of {PRIORITIES}")
         t.priority = fields["priority"]
-    if "assignee_id" in fields:
-        _check_assignee(db, t.project_id, fields["assignee_id"])
-        t.assignee_id = fields["assignee_id"]
+    if fields.get("assign_all") or "assignee_ids" in fields or "assignee_id" in fields:
+        ids = resolve_assignees(db, t.project_id, fields.get("assignee_id"), fields.get("assignee_ids"),
+                                bool(fields.get("assign_all")))
+        if ids is None:  # sent assignee_id: null or assignee_ids: null, so unassign
+            ids = []
+        if ids != t.assignee_ids:
+            new_ids = _set_assignees(db, t, ids)
     if "due_at" in fields:
         t.due_at = parse_dt(fields["due_at"])
     if "estimate_hours" in fields:
@@ -344,9 +413,9 @@ def update_task(db: Session, user: User, task_id: int, **fields) -> Task:
         t.completed_at = utcnow() if st == "done" else None
     db.flush()
 
-    if t.assignee_id != old_assignee:
-        _notify_assigned(db, user, t)
-        log_activity(db, t.project_id, user, "task_assigned", str(t.assignee_id), t.id)
+    if new_ids is not None:
+        _notify_assigned(db, user, t, new_ids)
+        log_activity(db, t.project_id, user, "task_assigned", ",".join(map(str, t.assignee_ids)), t.id)
 
     if t.status != old_status:
         log_activity(db, t.project_id, user, "task_moved", f"{old_status}->{t.status}", t.id)
@@ -359,7 +428,7 @@ def update_task(db: Session, user: User, task_id: int, **fields) -> Task:
                            f"{user.name} finished “{t.title}” and needs your review", f"/projects/{t.project_id}?task={t.id}")
         if t.status == "done":
             _notify_unblocked(db, user, t, project)
-            if t.created_by and t.created_by not in (user.id, t.assignee_id):
+            if t.created_by and t.created_by != user.id and t.created_by not in t.assignee_ids:
                 notify(db, t.created_by, "task_done", "Task done", f"{user.name} finished “{t.title}”",
                        f"/projects/{t.project_id}?task={t.id}")
     return t
@@ -371,8 +440,8 @@ def _notify_unblocked(db: Session, actor: User, done_task: Task, project: Projec
         w = db.get(Task, wid)
         if not w or w.status == "done" or is_blocked(db, w):
             continue
-        if w.assignee_id:
-            notify(db, w.assignee_id, "task_unblocked", "You can start now",
+        for uid in w.assignee_ids:
+            notify(db, uid, "task_unblocked", "You can start now",
                    f"“{done_task.title}” is done, so “{w.title}” is unblocked", f"/projects/{project.id}?task={w.id}")
 
 
@@ -502,7 +571,7 @@ def add_comment(db: Session, user: User, task_id: int, body: str) -> TaskComment
                  if re.search(rf"@{re.escape(u.name.split()[0].lower())}(?![\w])", lowered)}
     earlier = set(db.scalars(select(TaskComment.user_id).where(TaskComment.task_id == task_id)))
     # You don't get notified about your own comment, unless you @mention yourself (handy as a reminder).
-    to = (({t.assignee_id, t.created_by} | earlier) - {None, user.id}) | mentioned
+    to = (({t.created_by, *t.assignee_ids} | earlier) - {None, user.id}) | mentioned
     for uid in to:
         if uid in members:
             if uid in mentioned:

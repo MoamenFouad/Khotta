@@ -642,3 +642,102 @@ def test_replies_are_made_phone_friendly():
     out = ai.tidy("**Plan**\n\n| Day | Mo | Nour |\n|---|---|---|\n| Sun | Onboarding<br>Connectors | - |\nOk<br>bye")
     assert "|" not in out and "<br" not in out
     assert "**Sun**\n- Mo: Onboarding\n- Mo: Connectors" in out and "Ok\nbye" in out
+
+
+def test_several_people_and_everyone_on_one_task(c, team):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]),
+                 json={"name": "Shared work", "member_ids": [ya["id"], no["id"]]}).json()["id"]
+    before = {n: c.get("/api/notifications", headers=H(team[n]["token"])).json()["unread"] for n in ("Yassin", "Nour")}
+    hours = lambda: {p["id"]: p["hours"] for p in c.get("/api/team", headers=H(mo["token"])).json()["people"]}  # noqa: E731
+    h0 = hours()
+
+    # Two people on one task: both are told, and it shows for both
+    t = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+               json={"title": "Write the report", "assignee_ids": [ya["id"], no["id"]], "estimate_hours": 6,
+                     "due_at": (utcnow() + timedelta(days=2)).isoformat() + "Z"}).json()
+    assert t["assignee_ids"] == [ya["id"], no["id"]] and t["assignee_id"] == ya["id"]
+    for n in ("Yassin", "Nour"):
+        assert c.get("/api/notifications", headers=H(team[n]["token"])).json()["unread"] == before[n] + 1
+        mine = c.get("/api/team/my-tasks", headers=H(team[n]["token"])).json()
+        assert t["id"] in [x["id"] for x in mine]
+    inbox = c.get("/api/notifications", headers=H(no["token"])).json()["items"]
+    assert any("with Yassin" in n["body"] for n in inbox if n["kind"] == "task_assigned")
+
+    # The 6h estimate is shared: 3h each in the team numbers
+    h1 = hours()
+    assert h1[ya["id"]] - h0[ya["id"]] == 3 and h1[no["id"]] - h0[no["id"]] == 3 and h1[mo["id"]] == h0[mo["id"]]
+
+    # Everyone: the whole project, and only the person newly added is notified
+    r = c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"assign_all": True})
+    assert r.status_code == 200, r.text
+    assert sorted(r.json()["assignee_ids"]) == sorted([mo["id"], ya["id"], no["id"]])
+    assert c.get("/api/notifications", headers=H(no["token"])).json()["unread"] == before["Nour"] + 1
+
+    # Back to one person, then nobody; the lead follows the list
+    r = c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"assignee_ids": [no["id"]]})
+    assert r.json()["assignee_ids"] == [no["id"]] and r.json()["assignee_id"] == no["id"]
+    r = c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"assignee_ids": []})
+    assert r.json()["assignee_ids"] == [] and r.json()["assignee_id"] is None
+    # The old single field still works
+    r = c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"assignee_id": ya["id"]})
+    assert r.json()["assignee_ids"] == [ya["id"]]
+
+    # Someone outside the project can't be put on it
+    outsider = c.post("/api/auth/register", json={"name": "Zed", "email": "zed@x.com", "password": "secret12",
+                                                  "invite_code": "team-code"}).json()["user"]["id"]
+    r = c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"assignee_ids": [ya["id"], outsider]})
+    assert r.status_code == 400
+
+    # Removing a member takes them off shared tasks
+    c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"assign_all": True})
+    assert c.delete(f"/api/projects/{pid}/members/{ya['id']}", headers=H(mo["token"])).status_code in (200, 204)
+    task = next(x for x in c.get(f"/api/projects/{pid}", headers=H(mo["token"])).json()["tasks"] if x["id"] == t["id"])
+    assert ya["id"] not in task["assignee_ids"] and task["assignee_id"] in task["assignee_ids"]
+
+
+def test_shared_task_reminds_everyone_once(c, team):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]),
+                 json={"name": "Demo day", "member_ids": [ya["id"], no["id"]]}).json()["id"]
+    due = (utcnow() + timedelta(hours=1)).isoformat() + "Z"
+    c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+           json={"title": "Rehearse the demo", "assign_all": True, "due_at": due})
+    r1 = c.post("/api/cron/tick?secret=cron").json()
+    r2 = c.post("/api/cron/tick?secret=cron").json()
+    assert r1["task_reminders"] >= 3 and r2["task_reminders"] == 0
+
+
+def test_assistant_can_assign_everyone(c, team, monkeypatch):
+    import json as _j
+    mo, ya = team["Mo"], team["Yassin"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Kolena", "member_ids": [ya["id"]]}).json()["id"]
+    args = {"project_id": pid, "title": "Rehearse the presentation", "assign_all": True, "estimate_hours": 2,
+            "due_at": (utcnow() + timedelta(days=2)).strftime("%Y-%m-%dT21:00:00+02:00")}
+    monkeypatch.setattr(ai, "_chat_completion", _fake_llm([
+        {"content": "tamam", "tool_calls": [{"id": "c1", "type": "function",
+                                             "function": {"name": "create_task", "arguments": _j.dumps(args)}}]},
+    ]))
+    r = c.post("/api/ai/chat", headers=H(mo["token"]), json={"text": "e3ml task rehearsal lena kolena"})
+    assert r.status_code == 200, r.text
+    msg = r.json()["assistant"]
+    assert "everyone" in msg["actions"][0]["summary"]
+    r = c.post(f"/api/ai/messages/{msg['id']}/approve-all", headers=H(mo["token"]))
+    assert r.json()[0]["status"] == "done", r.json()
+    tasks = c.get(f"/api/projects/{pid}", headers=H(mo["token"])).json()["tasks"]
+    assert sorted(tasks[0]["assignee_ids"]) == sorted([mo["id"], ya["id"]])
+
+
+def test_planner_puts_the_whole_team_on_together_tasks():
+    from app import architect as A
+    now = datetime(2026, 12, 6, 8, 0)
+    tasks = [{"ref": "a", "title": "Build the app", "estimate_hours": 6, "track": "backend"},
+             {"ref": "b", "title": "Write the report", "estimate_hours": 4, "track": "docs"},
+             {"ref": "r", "title": "Rehearse the demo", "estimate_hours": 2, "track": "docs", "together": True,
+              "depends_on_refs": ["a", "b"]}]
+    out = A.schedule(tasks, {1: "Mo", 2: "Nour"}, {}, "Africa/Cairo", datetime(2026, 12, 20, 21, 0), 4, now=now)
+    by = {t["ref"]: t for t in out["tasks"]}
+    assert by["r"]["assignee_ids"] == [1, 2]
+    assert len(by["a"]["assignee_ids"]) == 1
+    assert by["r"]["start_at"] >= max(by["a"]["due_at"], by["b"]["due_at"]) - timedelta(hours=5)
+    assert abs(sum(out["hours"].values()) - 12) < 0.01  # 6 + 4 + 2, the shared 2h split between two people

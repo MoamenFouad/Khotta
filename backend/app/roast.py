@@ -35,11 +35,17 @@ def _idle_text(hours: float) -> str:
     return "sa3a" if hours < 2 else f"{int(hours)} sa3at"
 
 
+def _assigned(user_id: int):
+    from .services import assigned_to  # services imports roast lazily, so import here
+
+    return assigned_to(user_id)
+
+
 def last_active(db: Session, user_id: int) -> datetime | None:
     times = [
         db.scalar(select(func.max(Activity.created_at)).where(Activity.user_id == user_id)),
         db.scalar(select(func.max(TaskComment.created_at)).where(TaskComment.user_id == user_id)),
-        db.scalar(select(func.max(Task.completed_at)).where(Task.assignee_id == user_id)),
+        db.scalar(select(func.max(Task.completed_at)).where(_assigned(user_id))),
     ]
     times = [t for t in times if t]
     return max(times) if times else None
@@ -47,7 +53,7 @@ def last_active(db: Session, user_id: int) -> datetime | None:
 
 def worst_task(db: Session, user_id: int, now: datetime) -> Task | None:
     """The task to roast them about: overdue first, then the one due soonest."""
-    tasks = db.scalars(select(Task).where(Task.assignee_id == user_id, Task.status != "done", Task.due_at.is_not(None),
+    tasks = db.scalars(select(Task).where(_assigned(user_id), Task.status != "done", Task.due_at.is_not(None),
                                           Task.due_at <= now + timedelta(days=7))).all()
     if not tasks:
         return None

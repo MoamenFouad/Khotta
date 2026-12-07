@@ -55,6 +55,7 @@ export interface Task {
   status: Status
   priority: Priority
   assignee_id: number | null
+  assignee_ids: number[]
   due_at: string | null
   estimate_hours: number | null
   start_at: string | null
@@ -77,6 +78,7 @@ export interface TimelineTask {
   title: string
   status: Status
   assignee_id: number | null
+  assignee_ids?: number[]
   start: string
   end: string
   due_at: string | null

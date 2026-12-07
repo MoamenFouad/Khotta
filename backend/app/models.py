@@ -97,6 +97,23 @@ class Task(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Everyone on the task. assignee_id stays as the first (lead) person so older code keeps working.
+    assignee_links: Mapped[list["TaskAssignee"]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin", order_by="TaskAssignee.position")
+
+    @property
+    def assignee_ids(self) -> list[int]:
+        ids = [a.user_id for a in self.assignee_links]
+        if self.assignee_id and self.assignee_id not in ids:
+            ids.insert(0, self.assignee_id)
+        return ids
+
+
+class TaskAssignee(Base):
+    __tablename__ = "task_assignees"
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class TaskDependency(Base):

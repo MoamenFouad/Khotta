@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type ChecklistItem, type Comment, type Priority, type Status, type Task } from './api'
-import { Avatar, I, Sheet, SheetNav } from './components'
+import { Avatar, I, Sheet, SheetNav, assigneesOf } from './components'
 import { useApp } from './store'
 import { STATUSES, STATUS_LABEL, fromLocalInput, shortAgo, toLocalInput } from './util'
 
@@ -29,7 +29,7 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
   const [description, setDescription] = useState('')
   const [status, setStatus] = useState<Status>('todo')
   const [priority, setPriority] = useState<Priority>('medium')
-  const [assignee, setAssignee] = useState<string>('')
+  const [assignees, setAssignees] = useState<number[]>([])
   const [due, setDue] = useState('')
   const [start, setStart] = useState('')
   const [hours, setHours] = useState<number | null>(null)
@@ -42,7 +42,7 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
     setDescription(task?.description || '')
     setStatus(task?.status || defaultStatus || 'todo')
     setPriority(task?.priority || 'medium')
-    setAssignee(task?.assignee_id ? String(task.assignee_id) : '')
+    setAssignees(task ? assigneesOf(task) : [])
     setDue(toLocalInput(task?.due_at || null))
     setStart(toLocalInput(task?.start_at || null))
     setHours(task?.estimate_hours ?? null)
@@ -56,7 +56,7 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
     setBusy(true)
     const body = {
       title: title.trim(), description, status, priority,
-      assignee_id: assignee ? Number(assignee) : null,
+      assignee_ids: assignees,
       due_at: fromLocalInput(due),
       start_at: fromLocalInput(start),
       estimate_hours: hours,
@@ -91,6 +91,11 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
   }
 
   const canDelete = task && (isAdmin || task.created_by === me?.id)
+  const everyone = members.length > 1 && members.every((m) => assignees.includes(m.id))
+  const toggle = (id: number) => setAssignees((a) => a.includes(id) ? a.filter((x) => x !== id) : [...a, id])
+  const toggleAll = () => setAssignees((a) => everyone ? [] : [...a, ...members.map((m) => m.id).filter((id) => !a.includes(id))])
+  const firstName = (id: number) => id === me?.id ? 'You' : (members.find((m) => m.id === id)?.name || '').split(' ')[0]
+  const who = assignees.length === 0 ? 'Nobody yet' : everyone ? 'Everyone' : assignees.map(firstName).join(', ')
   const step = (d: number) => setHours((h) => { const v = Math.max(0, (h ?? 0) + d); return v === 0 ? null : v })
 
   return (
@@ -117,14 +122,33 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
               {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
             </select>
           </label>
-          <label className="row">
+          <div className="row">
             <span className="row-icon" style={{ background: '#5856D6' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="#fff" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0H5Z" /></svg></span>
-            <span className="grow">Assignee</span>
-            <select value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Assignee">
-              <option value="">Nobody yet</option>
-              {members.map((m) => <option key={m.id} value={m.id}>{m.id === me?.id ? `${m.name} (you)` : m.name}</option>)}
-            </select>
-          </label>
+            <span className="grow">Assigned to</span>
+            <span className="value assign-sum">{who}</span>
+          </div>
+          <div className="people-picker" role="group" aria-label="Who is on this task">
+            {members.length > 1 && (
+              <button type="button" className={`pchip ${everyone ? 'on' : ''}`} aria-pressed={everyone} onClick={toggleAll}>
+                <span className="pchip-all" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7.5 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2.5 19.5a6.5 6.5 0 0 1 13 0h-13Zm14.4 0a8 8 0 0 0-2.2-5.3 5.5 5.5 0 0 1 6.8 5.3h-4.6Z" /></svg>
+                </span>
+                Everyone
+              </button>
+            )}
+            {members.map((m) => {
+              const on = assignees.includes(m.id)
+              return (
+                <button key={m.id} type="button" className={`pchip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => toggle(m.id)}>
+                  <Avatar id={m.id} name={m.name} size={26} />
+                  {m.id === me?.id ? 'You' : m.name.split(' ')[0]}
+                </button>
+              )
+            })}
+            {assignees.length > 1 && hours ? (
+              <p className="picker-note">{hours} h shared, about {Math.round((hours / assignees.length) * 10) / 10} h each</p>
+            ) : null}
+          </div>
           <div className="row">
             <span className="row-icon" style={{ background: '#FF9500' }}><I.flag size={16} color="#fff" /></span>
             <span className="grow">Priority</span>

@@ -165,7 +165,7 @@ def schedule(db: Session, project: Project, tz: str = "Africa/Cairo") -> dict:
 
     return {
         "tasks": [{
-            "id": t.id, "title": t.title, "status": t.status, "assignee_id": t.assignee_id,
+            "id": t.id, "title": t.title, "status": t.status, "assignee_id": t.assignee_id, "assignee_ids": t.assignee_ids,
             "start": S.iso(bars[t.id]["start"]), "end": S.iso(bars[t.id]["end"]),
             "due_at": S.iso(t.due_at), "depends_on": deps.get(t.id, []),
             "estimated": bars[t.id]["estimated"], "squeezed": bars[t.id]["squeezed"],
@@ -219,8 +219,16 @@ def check_plan(db: Session, user: User, items: list[dict], project: Project | No
     hours_this_week: dict[int, float] = {}
     if project:
         for t in db.scalars(select(Task).where(Task.project_id == project.id, Task.status != "done")):
-            if t.assignee_id and t.due_at and t.due_at <= now + timedelta(days=7):
-                hours_this_week[t.assignee_id] = hours_this_week.get(t.assignee_id, 0) + (t.estimate_hours or 2)
+            if t.due_at and t.due_at <= now + timedelta(days=7):
+                for uid in t.assignee_ids:
+                    hours_this_week[uid] = hours_this_week.get(uid, 0) + S.share_hours(t)
+
+    def owners_of(i: dict) -> list:
+        if i.get("assign_all") or i.get("assignee_ids") == "all" or "all" in (i.get("assignee_ids") or []):
+            return sorted(members)
+        if i.get("assignee_ids"):
+            return list(dict.fromkeys(i["assignee_ids"]))
+        return [i["assignee_id"]] if i.get("assignee_id") is not None else []
 
     for i in items:
         title = (i.get("title") or "").strip()
@@ -239,13 +247,15 @@ def check_plan(db: Session, user: User, items: list[dict], project: Project | No
             issues.append(f"{label} has no hour estimate.")
         elif float(i["estimate_hours"]) > 12:
             issues.append(f"{label} is {i['estimate_hours']}h. Split anything over 8 to 12 hours into smaller tasks.")
-        aid = i.get("assignee_id")
-        if aid is None and len(members) > 1:
+        owners = owners_of(i)
+        if not owners and len(members) > 1:
             issues.append(f"{label} has no owner.")
-        elif aid is not None and aid not in members:
-            issues.append(f"{label} is assigned to {names.get(aid, aid)}, who isn't in this project.")
-        if aid and due and due <= now + timedelta(days=7):
-            hours_this_week[aid] = hours_this_week.get(aid, 0) + float(i.get("estimate_hours") or 2)
+        for aid in owners:
+            if aid not in members:
+                issues.append(f"{label} is assigned to {names.get(aid, aid)}, who isn't in this project.")
+        if owners and due and due <= now + timedelta(days=7):
+            for aid in owners:
+                hours_this_week[aid] = hours_this_week.get(aid, 0) + float(i.get("estimate_hours") or 2) / len(owners)
 
         # Each task needs room after the things it waits for.
         need = duration(i.get("estimate_hours"))
@@ -271,7 +281,7 @@ def check_plan(db: Session, user: User, items: list[dict], project: Project | No
             issues.append(f"{names.get(uid, uid)} would have about {round(h)}h due in the next 7 days. "
                           f"Over {WEEK_HOURS_LIMIT}h is too much for a student; move work to someone else or later.")
     if len(members) > 1 and items:
-        owners = {i.get("assignee_id") for i in items if i.get("assignee_id")}
+        owners = {o for i in items for o in owners_of(i)}
         if len(owners) == 1 and len(items) >= 4:
             issues.append(f"All {len(items)} tasks go to {names.get(next(iter(owners)), 'one person')}. Spread them across the team.")
     # Keep the list short so the model can act on it.

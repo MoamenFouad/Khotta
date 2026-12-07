@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, type ProjectDetail, type Status, type Task } from '../api'
-import { Avatar, I, Sheet, SheetNav, Spinner, TaskRow } from '../components'
+import { Avatar, AvatarStack, I, Sheet, SheetNav, Spinner, TaskRow, assigneesOf } from '../components'
 import { TaskSheet } from '../TaskSheet'
 import { Timeline } from '../Timeline'
 import { useApp } from '../store'
@@ -48,7 +48,7 @@ export default function ProjectBoard() {
     setSearch(search, { replace: true })
   }, [data, search, setSearch])
 
-  const visible = useMemo(() => (data?.tasks || []).filter((t) => !mineOnly || t.assignee_id === me?.id), [data, mineOnly, me])
+  const visible = useMemo(() => (data?.tasks || []).filter((t) => !mineOnly || (!!me && assigneesOf(t).includes(me.id))), [data, mineOnly, me])
   const byStage = useMemo(() => {
     const out: Record<Status, Task[]> = { backlog: [], todo: [], in_progress: [], review: [], done: [] }
     visible.forEach((t) => out[t.status].push(t))
@@ -177,7 +177,7 @@ export default function ProjectBoard() {
                     <button style={{ border: 0, background: 'none', padding: 0, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 8, color: 'inherit' }} onClick={() => openTask(t)}>
                       <span className="t" dir="auto">{t.title}</span>
                       <span className="meta">
-                        <Avatar id={t.assignee_id} name={people[t.assignee_id || 0]?.name} size={22} />
+                        <AvatarStack ids={assigneesOf(t)} size={22} />
                         {t.due_at && <span className={`tag ${state === 'overdue' ? 'red' : state === 'today' ? 'orange' : ''}`}>{shortDate(t.due_at)}</span>}
                         {t.blocked && t.status !== 'done' && <span className="tag purple">Waiting</span>}
                         {t.checklist_total > 0 && <span className="tag">☑ {t.checklist_done}/{t.checklist_total}</span>}
@@ -231,7 +231,7 @@ export default function ProjectBoard() {
                     <span dir="auto">{t.title}</span>
                     <span style={{ fontSize: 15, color: '#6C6C70' }}>Starts when {t.depends_on.map(titleOf).filter(Boolean).join(' and ')} {t.depends_on.length > 1 ? 'are' : 'is'} done</span>
                   </span>
-                  <Avatar id={t.assignee_id} name={people[t.assignee_id || 0]?.name} size={28} />
+                  <AvatarStack ids={assigneesOf(t)} size={28} />
                 </button>
               ))}
             </div>

@@ -53,6 +53,26 @@ export function Avatar({ id, name, size = 30 }: { id?: number | null; name?: str
   )
 }
 
+/** Everyone on a task, lead first. Falls back to the single field for older data. */
+export function assigneesOf(t: { assignee_id: number | null; assignee_ids?: number[] }): number[] {
+  if (t.assignee_ids && t.assignee_ids.length) return t.assignee_ids
+  return t.assignee_id ? [t.assignee_id] : []
+}
+
+export function AvatarStack({ ids, size = 30, max = 3 }: { ids: number[]; size?: number; max?: number }) {
+  const { people } = useApp()
+  if (ids.length <= 1) return <Avatar id={ids[0]} name={people[ids[0] || 0]?.name} size={size} />
+  const shown = ids.slice(0, ids.length > max ? max - 1 : max)
+  const extra = ids.length - shown.length
+  const names = ids.map((i) => people[i]?.name?.split(' ')[0]).filter(Boolean).join(', ')
+  return (
+    <span className="avatars" role="img" aria-label={names} title={names}>
+      {shown.map((i) => <Avatar key={i} id={i} name={people[i]?.name} size={size} />)}
+      {extra > 0 && <span className="avatar more" style={{ width: size, height: size, fontSize: size * 0.36 }}>+{extra}</span>}
+    </span>
+  )
+}
+
 export function Ring({ value, total, size = 30, color = '#007AFF', stroke = 4, label }: {
   value: number; total: number; size?: number; color?: string; stroke?: number; label?: string
 }) {
@@ -80,10 +100,8 @@ interface TaskRowProps {
 }
 
 export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blocks = 0, waitsFor, rich }: TaskRowProps) {
-  const { people } = useApp()
   const done = task.status === 'done'
   const state = dueState(task.due_at, done)
-  const person = task.assignee_id ? people[task.assignee_id] : undefined
   const hot = task.priority === 'high' || task.priority === 'urgent'
   const dueText = task.due_at ? dueLabel(task.due_at) : ''
   return (
@@ -115,7 +133,7 @@ export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blo
         )}
         {!rich && task.blocked && <span className="task-note"><I.lock />{waitsFor ? `Waiting for ${waitsFor}` : 'Waiting on another task'}</span>}
       </button>
-      {showAssignee ? <Avatar id={task.assignee_id} name={person?.name} size={30} />
+      {showAssignee ? <AvatarStack ids={assigneesOf(task)} size={30} />
         : hot && !done && <span className="flag" role="img" aria-label={`${PRIORITY_LABEL[task.priority]} priority`}>
           <I.flag color={task.priority === 'urgent' ? '#FF3B30' : '#FF9500'} /></span>}
     </div>

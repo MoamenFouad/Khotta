@@ -37,6 +37,8 @@ class TaskIn(BaseModel):
     title: str = Field(min_length=1, max_length=240)
     description: str = ""
     assignee_id: int | None = None
+    assignee_ids: list[int] | None = None
+    assign_all: bool = False
     due_at: str | None = None
     priority: str = "medium"
     status: str = "todo"
@@ -49,6 +51,8 @@ class TaskPatch(BaseModel):
     title: str | None = None
     description: str | None = None
     assignee_id: int | None = None
+    assignee_ids: list[int] | None = None
+    assign_all: bool | None = None
     due_at: str | None = None
     priority: str | None = None
     status: str | None = None

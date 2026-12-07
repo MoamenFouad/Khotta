@@ -15,12 +15,13 @@ import math
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from . import services as S
 from .models import Project, Task, User, utcnow
 
+EVERYONE = {"all", "everyone", "everybody", "team", "the team", "kolo", "kollo", "kolena", "kollena", "كلنا", "الكل"}
 DUE_HOUR = 21     # tasks are due at 9 pm local on their last day
 START_HOUR = 17   # and start around 5 pm, after classes
 
@@ -46,6 +47,7 @@ DESIGN_TOOL = {"type": "function", "function": {
             "checklist": {"type": "array", "items": {"type": "string"}, "description": "2 to 5 concrete steps"},
             "priority": {"type": "string", "enum": ["low", "medium", "high", "urgent"]},
             "owner": {"type": "string", "description": "first name, only if the user said who does it"},
+            "together": {"type": "boolean", "description": "true only for work the whole team does at the same time, like rehearsing the demo or a final review"},
         }}},
     }}}}
 
@@ -64,6 +66,8 @@ Rules for the breakdown:
   to out_of_scope. If something important is unknown (the deliverable, the grading, a required tech), make the most
   reasonable assumption, say it in architecture or risks, and list it in questions.
 - Don't set dates or owners unless the user said who does what. Scheduling is done after you.
+- Mark a task together=true only when the whole team really does it at the same time (rehearse the presentation,
+  final review before submitting). At most 1 or 2 of these; everything else has one owner.
 - Write everything in short, clear English, even if the user spoke Arabic.
 Call submit_project_design once."""
 
@@ -130,6 +134,16 @@ def schedule(tasks: list[dict], members: dict[int, str], existing_hours: dict[in
         for t in tasks:
             ready = max([finish[d] for d in t["depends_on_refs"] if d in finish] or [0.0])
             hint = (t.get("owner") or "").strip().lower()
+            if member_ids and (t.get("together") is True or hint in EVERYONE):
+                owners = list(member_ids)
+                start = max([ready] + [free[u] for u in owners])
+                end = start + t["estimate_hours"]
+                for u in owners:  # everyone is busy for that time; the hours count as shared
+                    free[u] = end
+                    assigned_hours[u] += t["estimate_hours"] / len(owners)
+                finish[t["ref"]] = end
+                rows.append((t, owners, start, end))
+                continue
             owner = next((uid for uid, n in first_names.items() if hint and (hint == n or hint.startswith(n) or n.startswith(hint))), None)
             if owner is None and member_ids:
                 owner = track_owner.get(t["track"])
@@ -144,7 +158,7 @@ def schedule(tasks: list[dict], members: dict[int, str], existing_hours: dict[in
                 free[owner] = end
                 assigned_hours[owner] += t["estimate_hours"]
             finish[t["ref"]] = end
-            rows.append((t, owner, start, end))
+            rows.append((t, [owner] if owner is not None else [], start, end))
         return {"rows": rows, "end": max(finish.values() or [0.0])}
 
     def to_dt(hour_index: float, is_end: bool, hpd: float) -> datetime:
@@ -170,9 +184,9 @@ def schedule(tasks: list[dict], members: dict[int, str], existing_hours: dict[in
             chosen, result = options[0], run(options[0])
 
     out_tasks = []
-    for t, owner, start, end in result["rows"]:
+    for t, owners, start, end in result["rows"]:
         out_tasks.append({
-            "ref": t["ref"], "title": t["title"], "assignee_id": owner,
+            "ref": t["ref"], "title": t["title"], "assignee_id": owners[0] if owners else None, "assignee_ids": owners,
             "start_at": to_dt(start, False, chosen), "due_at": to_dt(end, True, chosen),
             "estimate_hours": t["estimate_hours"], "priority": t.get("priority") or "medium",
             "depends_on_refs": t["depends_on_refs"], "checklist": [str(x) for x in (t.get("checklist") or [])][:6],
@@ -181,8 +195,8 @@ def schedule(tasks: list[dict], members: dict[int, str], existing_hours: dict[in
     finish_at = max((x["due_at"] for x in out_tasks), default=None)
     hours = {uid: 0.0 for uid in member_ids}
     for x in out_tasks:
-        if x["assignee_id"] is not None:
-            hours[x["assignee_id"]] += x["estimate_hours"]
+        for uid in x["assignee_ids"]:
+            hours[uid] += x["estimate_hours"] / len(x["assignee_ids"])
     return {"tasks": out_tasks, "hours_per_day": chosen, "fits": fits, "finish_at": finish_at, "hours": hours}
 
 
@@ -204,8 +218,8 @@ def brief_markdown(design: dict, sched: dict, members: dict[int, str]) -> str:
     lines += section("Open questions", design.get("questions"))
     tracks: dict[int, set[str]] = {}
     for t in sched["tasks"]:
-        if t["assignee_id"] is not None:
-            tracks.setdefault(t["assignee_id"], set()).add(t["track"])
+        for uid in t.get("assignee_ids") or []:
+            tracks.setdefault(uid, set()).add("together" if len(t["assignee_ids"]) > 1 else t["track"])
     if tracks:
         lines += ["## Who does what"]
         lines += [f"- {members[uid].split()[0]}: {', '.join(sorted(tr))} ({sched['hours'].get(uid, 0):g}h)"
@@ -252,9 +266,11 @@ def team_for(db: Session, user: User, project: Project | None, member_ids: list[
     members = {i: names[i] for i in ids if i in names}
     week = utcnow() + timedelta(days=7)
     existing: dict[int, float] = {}
-    for t in db.scalars(select(Task).where(Task.status != "done", Task.assignee_id.in_(list(members) or [0]))):
-        if t.due_at and t.due_at <= week:
-            existing[t.assignee_id] = existing.get(t.assignee_id, 0) + (t.estimate_hours or 2)
+    mine = or_(*(S.assigned_to(u) for u in members)) if members else Task.id == -1
+    for t in db.scalars(select(Task).where(Task.status != "done", Task.due_at.is_not(None), Task.due_at <= week, mine)):
+        for uid in t.assignee_ids:
+            if uid in members:
+                existing[uid] = existing.get(uid, 0) + S.share_hours(t)
     return members, existing
 
 

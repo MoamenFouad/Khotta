@@ -16,6 +16,7 @@ from .db import SessionLocal
 from .models import Project, ProjectMember, ReminderLog, Task, User, utcnow
 from . import roast
 from .push import notify
+from .services import assigned_to
 
 log = logging.getLogger("khotta.scheduler")
 
@@ -46,28 +47,31 @@ def task_reminders(db: Session, now: datetime) -> int:
     sent = 0
     tasks = db.scalars(
         select(Task).join(Project, Project.id == Task.project_id)
-        .where(Task.status != "done", Task.due_at.is_not(None), Task.assignee_id.is_not(None),
+        .where(Task.status != "done", Task.due_at.is_not(None),
                Project.status == "active", Task.due_at <= now + timedelta(hours=24))
     ).all()
     for t in tasks:
-        user = db.get(User, t.assignee_id)
-        if not user:
-            continue
         stamp = t.due_at.isoformat()
         url = f"/projects/{t.project_id}?task={t.id}"
         left = t.due_at - now
-        if left <= timedelta(0):
-            if _once(db, f"overdue:{t.id}:{stamp}"):
-                notify(db, user.id, "task_overdue", "Overdue", f"“{t.title}” was due {_fmt_when(t.due_at, user.timezone)}", url)
+        for uid in t.assignee_ids:
+            user = db.get(User, uid)
+            if not user:
+                continue
+            # The lead keeps the old key so nobody gets a repeat after multi-assign shipped.
+            sfx = "" if uid == t.assignee_id else f":{uid}"
+            if left <= timedelta(0):
+                if _once(db, f"overdue:{t.id}:{stamp}{sfx}"):
+                    notify(db, uid, "task_overdue", "Overdue", f"“{t.title}” was due {_fmt_when(t.due_at, user.timezone)}", url)
+                    sent += 1
+            elif left <= timedelta(hours=2):
+                _once(db, f"due24:{t.id}:{stamp}{sfx}")  # no need for the 24h one any more
+                if _once(db, f"due2:{t.id}:{stamp}{sfx}"):
+                    notify(db, uid, "task_due_soon", "Due in under 2 hours", f"“{t.title}” is due at {_fmt_time(t.due_at, user.timezone)}", url)
+                    sent += 1
+            elif _once(db, f"due24:{t.id}:{stamp}{sfx}"):
+                notify(db, uid, "task_due_soon", "Due within 24 hours", f"“{t.title}” is due {_fmt_when(t.due_at, user.timezone)}", url)
                 sent += 1
-        elif left <= timedelta(hours=2):
-            _once(db, f"due24:{t.id}:{stamp}")  # no need for the 24h one any more
-            if _once(db, f"due2:{t.id}:{stamp}"):
-                notify(db, user.id, "task_due_soon", "Due in under 2 hours", f"“{t.title}” is due at {_fmt_time(t.due_at, user.timezone)}", url)
-                sent += 1
-        elif _once(db, f"due24:{t.id}:{stamp}"):
-            notify(db, user.id, "task_due_soon", "Due within 24 hours", f"“{t.title}” is due {_fmt_when(t.due_at, user.timezone)}", url)
-            sent += 1
     return sent
 
 
@@ -100,7 +104,7 @@ def morning_briefs(db: Session, now: datetime) -> int:
         end_of_day = (local.replace(hour=23, minute=59, second=59)).astimezone(timezone.utc).replace(tzinfo=None)
         mine = db.scalars(
             select(Task).join(Project, Project.id == Task.project_id)
-            .where(Task.assignee_id == u.id, Task.status != "done", Project.status == "active")
+            .where(assigned_to(u.id), Task.status != "done", Project.status == "active")
         ).all()
         overdue = [t for t in mine if t.due_at and t.due_at < now]
         today = [t for t in mine if t.due_at and now <= t.due_at <= end_of_day]

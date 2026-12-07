@@ -32,3 +32,12 @@ def run(engine: Engine) -> None:
             if column not in existing:
                 conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {column} {sql_type}'))
                 log.info("Added column %s.%s", table, column)
+        # Tasks made before multi-assign: copy their single assignee into task_assignees.
+        if "task_assignees" in set(inspect(conn).get_table_names()):
+            n = conn.execute(text(
+                "INSERT INTO task_assignees (task_id, user_id, position) "
+                "SELECT t.id, t.assignee_id, 0 FROM tasks t WHERE t.assignee_id IS NOT NULL "
+                "AND NOT EXISTS (SELECT 1 FROM task_assignees a WHERE a.task_id = t.id AND a.user_id = t.assignee_id)"
+            )).rowcount
+            if n:
+                log.info("Backfilled %s task assignees", n)
