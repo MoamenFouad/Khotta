@@ -492,6 +492,11 @@ def update_task(db: Session, user: User, task_id: int, **fields) -> Task:
                 if aid != user.id:
                     notify(db, aid, "task_review", "Task waiting for review",
                            f"{user.name} finished “{t.title}” and needs your review", f"/projects/{t.project_id}?task={t.id}")
+        if old_status == "review" and t.status in ("in_progress", "todo"):
+            for uid in t.pending_ids:  # an admin sent it back
+                if uid != user.id:
+                    notify(db, uid, "task_sent_back", "Sent back to you",
+                           f"{user.name} sent “{t.title}” back for more work", f"/projects/{t.project_id}?task={t.id}")
         if t.status == "done":
             _notify_unblocked(db, user, t, project)
             if t.created_by and t.created_by != user.id and t.created_by not in t.assignee_ids:

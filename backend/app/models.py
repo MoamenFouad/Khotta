@@ -131,6 +131,13 @@ class Task(Base):
     def done_for(self, user_id: int) -> bool:
         return self.status == "done" or user_id in self.done_ids
 
+    def done_at_for(self, user_id: int) -> "datetime | None":
+        """When this person finished: their part on a shared task, otherwise the task itself."""
+        link = next((a for a in self.assignee_links if a.user_id == user_id), None)
+        if self.shared and link and link.done_at:
+            return link.done_at
+        return self.completed_at if self.status == "done" else None
+
 
 class TaskAssignee(Base):
     __tablename__ = "task_assignees"

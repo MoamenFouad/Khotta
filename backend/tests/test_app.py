@@ -931,3 +931,39 @@ def test_finishing_a_part_logs_only_the_part(c, team):
     c.patch(f"/api/tasks/{t['id']}", headers=H(no["token"]), json={"status": "done"})
     acts = [a["action"] for a in c.get(f"/api/projects/{pid}/activity", headers=H(mo["token"])).json()]
     assert acts.count("part_done") == 2 and "task_moved" in acts  # the whole task finishing is logged too
+
+
+def test_tile_pages_match_the_counts(c, team):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    sa = c.post("/api/auth/register", json={"name": "Tiles Tester", "email": "tiles@x.com", "password": "secret12",
+                                            "invite_code": "team-code"}).json()
+    me = sa["user"]["id"]
+    pid = c.post("/api/projects", headers=H(sa["token"]), json={"name": "Tiles", "member_ids": [ya["id"]]}).json()["id"]
+    new = lambda **b: c.post(f"/api/projects/{pid}/tasks", headers=H(sa["token"]), json=b).json()  # noqa: E731
+    late = new(title="Late lab", assignee_id=me, due_at=(utcnow() - timedelta(days=2)).isoformat() + "Z")
+    shared_late = new(title="Late shared", assignee_ids=[me, ya["id"]], due_at=(utcnow() - timedelta(hours=3)).isoformat() + "Z")
+    later = new(title="Next week", assignee_id=me, due_at=(utcnow() + timedelta(days=6)).isoformat() + "Z")
+    review = new(title="Check my slides", assignee_id=ya["id"])
+    c.patch(f"/api/tasks/{review['id']}", headers=H(ya["token"]), json={"status": "review"})
+
+    # I finish my part of the shared late task: it leaves my lists and my counts
+    c.patch(f"/api/tasks/{shared_late['id']}", headers=H(sa["token"]), json={"status": "done"})
+    view = lambda v: [t["id"] for t in c.get(f"/api/team/tasks/{v}", headers=H(sa["token"])).json()["tasks"]]  # noqa: E731
+    my = c.get("/api/team/summary", headers=H(sa["token"])).json()["my"]
+    assert view("overdue") == [late["id"]] and my["overdue"] == 1
+    assert view("mine") == [late["id"], later["id"]] and my["open"] == 2
+    assert view("review") == [review["id"]]
+    assert c.get("/api/team/summary", headers=H(sa["token"])).json()["team"]["review_waiting"] == 1
+    today = c.get("/api/team/tasks/today", headers=H(sa["token"])).json()
+    assert shared_late["id"] in [t["id"] for t in today["done_today"]]  # my part counts as done today
+    row = c.get("/api/team/tasks/overdue", headers=H(sa["token"])).json()["tasks"][0]
+    assert row["project_name"] == "Tiles" and row["project_color"]
+    assert my["done_today"] == 1
+    assert c.get("/api/team/tasks/nope", headers=H(sa["token"])).status_code == 404
+
+    # Sending work back notifies the person
+    before = c.get("/api/notifications", headers=H(ya["token"])).json()["unread"]
+    c.patch(f"/api/tasks/{review['id']}", headers=H(sa["token"]), json={"status": "in_progress"})
+    inbox = c.get("/api/notifications", headers=H(ya["token"])).json()
+    assert inbox["unread"] == before + 1 and inbox["items"][0]["kind"] == "task_sent_back"
+    assert view("review") == []

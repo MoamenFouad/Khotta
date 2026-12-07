@@ -7,6 +7,7 @@ import Login from './pages/Login'
 import ProjectBoard from './pages/ProjectBoard'
 import Projects from './pages/Projects'
 import Settings from './pages/Settings'
+import TaskList from './pages/TaskList'
 import Team from './pages/Team'
 import Today from './pages/Today'
 import { AppProvider, useApp } from './store'
@@ -19,7 +20,7 @@ function TabBar() {
     <div className="tabbar-wrap">
       <nav className="tabbar" aria-label="Main">
         <NavLink to="/" end className={is('/') ? 'active' : ''}><I.today fill={is('/')} />Today</NavLink>
-        <NavLink to="/projects" className={is('/projects') ? 'active' : ''}><I.folder fill={is('/projects')} />Projects</NavLink>
+        <NavLink to="/projects" className={is('/projects') || is('/tasks') ? 'active' : ''}><I.folder fill={is('/projects') || is('/tasks')} />Projects</NavLink>
         <NavLink to="/team" className={is('/team') ? 'active' : ''}><I.team fill={is('/team')} />Team</NavLink>
         <NavLink to="/settings" className={is('/settings') ? 'active' : ''}><I.gear />Settings</NavLink>
       </nav>
@@ -55,6 +56,7 @@ function Shell() {
             <Route path="/" element={<Today />} />
             <Route path="/projects" element={<Projects />} />
             <Route path="/projects/:id" element={<ProjectBoard />} />
+            <Route path="/tasks/:view" element={<TaskList />} />
             <Route path="/team" element={<Team />} />
             <Route path="/assistant" element={<Assistant />} />
             <Route path="/inbox" element={<Inbox />} />

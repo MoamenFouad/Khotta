@@ -57,6 +57,55 @@ def _local_day_bounds(tz: str, day_offset: int = 0) -> tuple[datetime, datetime]
     return start, end
 
 
+RANK = {"urgent": 0, "high": 1, "medium": 2, "low": 3}
+
+
+def _my_views(db: Session, user: User, all_tasks: list[Task] | None = None) -> dict[str, list[Task]]:
+    """The task lists behind the Projects tiles. Counts and pages both come from here, so they match.
+
+    "Open for me" means I still have work on it: on a shared task, my own part isn't done."""
+    now = utcnow()
+    if all_tasks is None:
+        all_tasks = db.scalars(
+            select(Task).join(Project, Project.id == Task.project_id)
+            .where(Project.workspace_id == workspace_id_for(db, user), Project.status == "active")
+        ).all()
+    day_start, day_end = _local_day_bounds(user.timezone)
+    far = now + timedelta(days=3650)
+    order = lambda ts: sorted(ts, key=lambda t: (t.due_at or far, RANK.get(t.priority, 2)))  # noqa: E731
+    open_mine = order([t for t in all_tasks if user.id in t.pending_ids])
+    admin_projects = set(db.scalars(select(ProjectMember.project_id).where(
+        ProjectMember.user_id == user.id, ProjectMember.role == "admin")).all())
+    done_today = [t for t in all_tasks if user.id in t.assignee_ids
+                  and (d := t.done_at_for(user.id)) and day_start <= d < day_end]
+    return {
+        "mine": open_mine,
+        "today": [t for t in open_mine if t.due_at and day_start <= t.due_at < day_end],
+        "overdue": [t for t in open_mine if t.due_at and t.due_at < now],
+        "review": order([t for t in all_tasks if t.status == "review" and t.project_id in admin_projects]),
+        "done_today": sorted(done_today, key=lambda t: t.done_at_for(user.id)),
+    }
+
+
+@router.get("/tasks/{view}")
+def task_view(view: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """One of the Projects tiles as a page: today, overdue, mine or review."""
+    if view not in ("today", "overdue", "mine", "review"):
+        raise HTTPException(404, "Unknown list")
+    views = _my_views(db, user)
+    projects = {p.id: p for p in user_projects(db, user)}
+
+    def out(t: Task) -> dict:
+        p = projects.get(t.project_id)
+        return {**task_out(db, t), "project_name": p.name if p else "", "project_color": p.color if p else "#8E8E93",
+                "my_done_at": iso(t.done_at_for(user.id))}
+
+    return {
+        "tasks": [out(t) for t in views[view]],
+        "done_today": [out(t) for t in views["done_today"]] if view == "today" else [],
+    }
+
+
 @router.get("/summary")
 def summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Numbers for the Today rings, Projects tiles and Team stats."""
@@ -68,10 +117,11 @@ def summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
         .where(Project.workspace_id == wid, Project.status == "active")
     ).all()
     mine = [t for t in all_tasks if user.id in t.assignee_ids]
+    views = _my_views(db, user, all_tasks)
 
     day_start, day_end = _local_day_bounds(tz)
-    done_today = [t for t in mine if t.completed_at and day_start <= t.completed_at < day_end]
-    open_due_today = [t for t in mine if t.status != "done" and t.due_at and t.due_at < day_end]
+    done_today = views["done_today"]
+    open_due_today = [t for t in views["mine"] if t.due_at and t.due_at < day_end]
     week_ago = now - timedelta(days=7)
     two_weeks_ago = now - timedelta(days=14)
     finished_week = [t for t in all_tasks if t.completed_at and t.completed_at >= week_ago]
@@ -89,12 +139,9 @@ def summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
         if e <= joined:
             break
         due_that_day = [t for t in mine if t.due_at and s <= t.due_at < e and t.due_at <= now]
-        if any((t.completed_at or now) > t.due_at for t in due_that_day):
+        if any((t.done_at_for(user.id) or now) > t.due_at for t in due_that_day):
             break
         streak += 1
-
-    admin_projects = set(db.scalars(select(ProjectMember.project_id).where(
-        ProjectMember.user_id == user.id, ProjectMember.role == "admin")).all())
 
     # Planned hours per day for the next 7 days, per person (no estimate counts as 1 h).
     days = []
@@ -112,9 +159,9 @@ def summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
         "my": {
             "done_today": len(done_today),
             "planned_today": len(done_today) + len(open_due_today),
-            "open": sum(1 for t in mine if t.status != "done"),
-            "due_today": sum(1 for t in mine if t.status != "done" and t.due_at and day_start <= t.due_at < day_end),
-            "overdue": sum(1 for t in mine if t.status != "done" and t.due_at and t.due_at < now),
+            "open": len(views["mine"]),
+            "due_today": len(views["today"]),
+            "overdue": len(views["overdue"]),
             "streak": streak,
         },
         "team": {
@@ -126,7 +173,7 @@ def summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
             "late_week": len(timed) - len(on_time),
             "open": len(open_all),
             "unassigned": sum(1 for t in open_all if not t.assignee_ids),
-            "review_waiting": sum(1 for t in open_all if t.status == "review" and t.project_id in admin_projects),
+            "review_waiting": len(views["review"]),
         },
         "hours_by_day": days,
     }

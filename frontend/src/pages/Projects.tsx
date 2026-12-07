@@ -55,10 +55,10 @@ export default function Projects() {
   const my = summary?.my
 
   const tiles = [
-    { name: 'Today', num: my?.due_today ?? 0, color: '#007AFF', to: '/', icon: <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M7 3v3M17 3v3M4 9h16M5 5h14v15H5z" /></svg> },
-    { name: 'Overdue', num: my?.overdue ?? 0, color: '#FF3B30', to: '/', icon: <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.8" strokeLinecap="round" aria-hidden="true"><path d="M12 6v7M12 17v.5" /></svg> },
-    { name: 'Assigned to Me', num: my?.open ?? 0, color: '#FF9500', to: '/', icon: <svg viewBox="0 0 24 24" width="16" height="16" fill="#fff" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0H5Z" /></svg> },
-    { name: 'Needs Review', num: summary?.team.review_waiting ?? 0, color: '#AF52DE', to: '/', icon: <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg> },
+    { name: 'Today', num: my?.due_today ?? 0, color: '#007AFF', to: '/tasks/today', icon: <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M7 3v3M17 3v3M4 9h16M5 5h14v15H5z" /></svg> },
+    { name: 'Overdue', num: my?.overdue ?? 0, color: '#FF3B30', to: '/tasks/overdue', icon: <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.8" strokeLinecap="round" aria-hidden="true"><path d="M12 6v7M12 17v.5" /></svg> },
+    { name: 'Assigned to Me', num: my?.open ?? 0, color: '#FF9500', to: '/tasks/mine', icon: <svg viewBox="0 0 24 24" width="16" height="16" fill="#fff" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0H5Z" /></svg> },
+    { name: 'Needs Review', num: summary?.team.review_waiting ?? 0, color: '#AF52DE', to: '/tasks/review', icon: <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg> },
   ]
 
   return (

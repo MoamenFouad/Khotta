@@ -68,7 +68,8 @@ backend/app/
   routers/         auth_routes, projects, team, assistant, notifications, mcp (AI connector)
 backend/tests/test_app.py   all backend tests (pytest)
 frontend/src/
-  pages/           Today, Projects, ProjectBoard, Team, Assistant, Inbox, Settings, Login
+  pages/           Today, Projects, ProjectBoard, Team, Assistant, Inbox, Settings, Login,
+                   TaskList (/tasks/today|overdue|mine|review: the Projects tiles as pages)
   TaskSheet.tsx    create and edit a task: people picker, dates, checklist, comments, @mentions
   Timeline.tsx     Gantt view with dependencies and critical path
   components.tsx   shared UI: TaskRow, Avatar, AvatarStack, assigneesOf, Sheet
@@ -95,7 +96,11 @@ frontend/src/
   for everyone with `for_everyone: true`; someone not on the task who isn't an admin gets 403. The
   frontend shows each person their own view with `viewStatus` / `isDoneFor` in `components.tsx`,
   and the task sheet has a Progress section. API task fields: `done_ids`, `parts`.
-- **Notifications.** Assigned, unblocked, review, comments and @mentions, 24 h and 2 h before due,
+- **Projects tiles.** Due Today, Overdue, Assigned to Me and Needs Review each open a page
+  (`pages/TaskList.tsx`, `GET /api/team/tasks/{view}`). Counts in `/api/team/summary` and the pages
+  both come from `routers/team.py::_my_views`, so they always match, and both use per-person done.
+  Needs Review is tasks in Review in projects where you're admin: Approve or Send Back.
+- **Notifications.** Assigned, unblocked, review, sent back, comments and @mentions, 24 h and 2 h before due,
   overdue, project deadline in 3 days and 1 day, morning brief at the hour each person picks.
 - **Regular reminders.** Settings → Reminders: off or every 1, 2, 3, 4 or 6 hours (default 4),
   with quiet hours (default 11 PM to 9 AM). Times count from the end of quiet hours. Skipped when

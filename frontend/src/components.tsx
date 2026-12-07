@@ -91,7 +91,9 @@ export function Ring({ value, total, size = 30, color = '#007AFF', stroke = 4, l
     <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img" aria-label={label || `${Math.round(pct * 100)}% done`}>
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#E5E5EA" strokeWidth={stroke} />
       {pct > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
-        strokeDasharray={`${c * pct} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />}
+        // Round caps add half a stroke at each end, so trim the arc to keep its length true to the value.
+        strokeDasharray={pct >= 1 ? `${c} ${c}` : `${Math.max(0.01, c * pct - stroke)} ${c}`}
+        strokeDashoffset={pct >= 1 ? 0 : -stroke / 2} transform={`rotate(-90 ${size / 2} ${size / 2})`} />}
     </svg>
   )
 }

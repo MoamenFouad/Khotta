@@ -543,3 +543,31 @@ h1, h2, h3, p { margin: 0; }
 /* ---------- shared tasks: each person's part ---------- */
 .avatars .av-done { opacity: 0.4; }
 .value.part-done { color: var(--green, #34C759); font-weight: 500; }
+
+/* ---------- tile pages: Due Today, Overdue, Assigned to Me, Needs Review ---------- */
+.list-hero { display: flex; align-items: center; gap: 16px; background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 4px; }
+.list-hero.warn { box-shadow: inset 4px 0 0 #FF3B30; }
+.list-hero.good { box-shadow: inset 4px 0 0 #34C759; }
+.hero-num { min-width: 64px; text-align: center; font-size: 44px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; display: flex; justify-content: center; }
+.hero-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.hero-text b { font-size: 19px; font-weight: 600; }
+.hero-text span { font-size: 15px; color: var(--label2); line-height: 1.35; }
+.hero-text .streak { margin-top: 4px; align-self: flex-start; font-size: 13px; font-weight: 600; color: #B25000; background: #FFF1E0; padding: 3px 10px; border-radius: 10px; }
+.group-header.red { color: #FF3B30; }
+.act-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.act-card { display: grid; grid-template-columns: 1fr auto; gap: 10px 12px; align-items: center; background: var(--card); border-radius: 14px; padding: 14px; }
+.act-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; border: 0; background: none; padding: 0; text-align: left; color: var(--label); font: inherit; }
+.act-title { font-size: 17px; font-weight: 500; overflow-wrap: anywhere; }
+.act-sub { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--label2); flex-wrap: wrap; }
+.act-sub i, .fchips i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+.act-sub .late { color: #FF3B30; font-weight: 600; }
+.act-btns { grid-column: 1 / -1; display: flex; gap: 8px; }
+.act-btns button { flex: 1; min-height: 40px; border: 0; border-radius: 10px; background: var(--fill); color: var(--tint); font: inherit; font-size: 15px; font-weight: 600; }
+.act-btns button.primary { background: var(--tint); color: #fff; }
+.act-btns button:disabled { opacity: 0.5; }
+.act-btns button:active { transform: scale(0.98); }
+.fchips { display: flex; gap: 8px; overflow-x: auto; margin: 12px -16px 0; padding: 0 16px 2px; scrollbar-width: none; }
+.fchips::-webkit-scrollbar { display: none; }
+.fchips button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 14px; border-radius: 17px; border: 0;
+  background: var(--card); color: var(--label); font: inherit; font-size: 15px; font-weight: 500; white-space: nowrap; }
+.fchips button.on { background: var(--label); color: var(--card); }
