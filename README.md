@@ -16,10 +16,8 @@ deadlines and dependencies, then reminds everyone with push notifications.
   Code then does the scheduling: owners balanced by track and workload, about 4 focused hours
   a day each, dependencies respected, and a buffer before the deadline (or longer days, or an
   honest "this doesn't fit"). The design is saved on the project as its brief.
-- **Roasts 🔥 (opt-in).** Turn on "Roast me when I slack" in Settings. If you go quiet for 2 days
-  with tasks due (1 day if one is overdue), Khotta roasts you in Egyptian Franko with emojis, about
-  the task you're ignoring. At most once a day, never at night. Teammates can tap 🔥 next to your
-  name on the Team page (once every 6 hours each). Mild or spicy. Work only, nothing personal.
+- **Roasts 🔥 (coming soon).** Opt-in roasts in Egyptian Franko when someone goes quiet with tasks
+  due. Built but paused: Settings shows "Coming soon". Set `ROASTS_ENABLED=true` to turn them back on.
 - **Claude as the brain (optional).** Add `ANTHROPIC_API_KEY` in Render's Environment and the
   assistant switches to Claude: Haiku for quick replies, Sonnet for planning (files, repos,
   whole projects). Groq still does speech-to-text and answers if Claude is unavailable.
@@ -33,11 +31,13 @@ deadlines and dependencies, then reminds everyone with push notifications.
 - **Timeline and critical path.** Each project has List, Board and Timeline views. The timeline
   shows every task on the calendar with its dependencies, marks the longest chain, and forecasts
   when the work really ends compared with the deadline.
+- **Several people on one task.** Tap people in the task sheet, or Everyone for the whole project.
+  A shared estimate is split between them in workload numbers, and everyone gets the notifications.
 - **Checklists and comments.** Small steps inside a task, and comments with @mentions that notify people.
 - **A PM check on AI plans.** Before a plan reaches you, the server checks it for vague tasks,
   missing estimates, impossible dates, overloaded people and broken dependencies, and the AI fixes them.
-- **Claude connector.** Settings → Claude makes a private link. Add it in Claude under
-  Settings → Connectors → Add custom connector, and Claude can read and edit your projects as you.
+- **AI connector.** Settings → AI connector makes a private link to a standard MCP server. Add it in
+  Claude, ChatGPT, Gemini CLI, Cursor or VS Code, and that AI can read and edit your projects as you.
 - **Approve or auto-run.** By default every change the assistant proposes waits for your
   approval card. Settings has a switch to let it act right away.
 - **Pipeline per project.** Backlog → To do → In progress → Review → Done, with
@@ -46,6 +46,8 @@ deadlines and dependencies, then reminds everyone with push notifications.
 - **Notifications.** Push + in-app inbox for: task assigned to you, task waiting for review
   (to admins), task unblocked, 24h and 2h before a due time, overdue, project deadline in
   3 days / 1 day, and a morning brief at the hour you pick.
+- **Regular reminders.** Settings → Reminders: every 1 to 6 hours or off, with quiet hours at night.
+  Each one lists your overdue, due-soon and in-progress tasks, and is skipped when there's nothing to say.
 - **Team view.** Who has how many open, in-progress and overdue tasks across all projects.
 - **Product-ready schema.** Everything hangs off a workspace (team) with its own invite code,
   so more teams can be added later without migrating data.
@@ -58,7 +60,7 @@ deadlines and dependencies, then reminds everyone with push notifications.
 | Auth | Email + password, JWT, team invite code |
 | AI | Any OpenAI-compatible API. Default: Groq free tier (`whisper-large-v3`, `openai/gpt-oss-120b`) |
 | Push | Web Push with VAPID (`pywebpush`), service worker in `frontend/public/sw.js` |
-| Web app | React 19 + Vite + TypeScript, RTL Arabic UI, installable PWA |
+| Web app | React 19 + Vite + TypeScript, English UI (the assistant speaks Egyptian Arabic), installable PWA |
 | Hosting | One Docker service (API serves the built PWA). Render free + Neon free Postgres |
 | CI | GitHub Actions: backend tests + frontend build on every push |
 
@@ -102,17 +104,21 @@ The first person to sign up with `INVITE_CODE` creates the team; everyone after 
 
 ## Project layout
 
+See [CLAUDE.md](CLAUDE.md) for the full code map, how each feature works, and the rules for changes.
+
 ```
 backend/app/
-  models.py        tables (workspace, project, task, dependency, push, notification, chat…)
-  services.py      all business rules: permissions, activity log, notifications
-  ai.py            transcription, context building, tools, approval flow
-  scheduler.py     reminders, deadlines, morning brief (idempotent)
-  push.py          Web Push sending + inbox
-  routers/         REST endpoints
+  models.py        tables (workspace, project, task, assignees, dependency, push, notification, chat…)
+  services.py      business rules: permissions, tasks, assignees, activity log, notifications
+  ai.py            assistant: context, tools, approval flow
+  architect.py     plans a whole project from an idea, then schedules it
+  planning.py      timeline, critical path, and the PM check on AI plans
+  scheduler.py     reminders, deadlines, morning brief, regular reminders (idempotent)
+  routers/mcp.py   the AI connector (MCP server)
 frontend/src/
   pages/           Today, Projects, ProjectBoard, Team, Assistant, Inbox, Settings
-  useRecorder.ts   mic recording + live level
+  TaskSheet.tsx    task editor with the people picker
+  useRecorder.ts   mic recording + live transcript
   push.ts          service worker + push subscription
 ```
 

@@ -1,0 +1,119 @@
+# Khotta (خطة): guide for Claude
+
+Read this before answering questions about Khotta or changing it. When this file and the code
+disagree, the code wins: read the file before describing it, and fix this file in the same change.
+
+## What it is
+
+A team planner installed on the phone as a PWA (Safari → Add to Home Screen, no App Store).
+People talk to an AI assistant in Egyptian Arabic or Franko; it plans projects, splits work into
+tasks, sets owners, deadlines and dependencies, and reminds everyone with push notifications.
+
+- Live: https://khotta.onrender.com
+- Repo: github.com/MoamenFouad/Khotta, branch `main` (renamed from `kotta`; GitHub redirects the old name)
+- Owner: Mo (Moamen Fouad). Team: Mo, Yassin, Nour, mostly computer engineering students at E-JUST.
+- Target market if it becomes a product: college students in Egypt.
+
+## Rules for working on it
+
+- **Commits:** author and committer are `MoamenFouad <elsagir2004@gmail.com>` only. No Claude
+  co-author line, no "Generated with" line, no other attribution.
+- **Writing:** never use em dashes, in code, UI text, docs or replies.
+- **Secrets:** never put keys, the database URL, VAPID keys, CRON_SECRET or connector links in
+  code, docs, issues, commits or chat. Refer to them by environment variable name only.
+- **Language:** the UI is English. The assistant replies in the user's chosen language
+  (`ai_language`), understands Egyptian Arabic and Franko, and writes task titles in English.
+- **Don't guess.** Before naming an endpoint, field, file or setting, find it in the code.
+  Before saying something works, run the tests or the build. If you can't check, say so.
+- **Every change ships with tests** in `backend/tests/test_app.py`, and `npm run build` must pass.
+- **Database changes are forward-only:** add the column to `models.py` and to `COLUMNS` in
+  `backend/app/migrate.py` (it runs at startup after `create_all`). No Alembic yet.
+- Pushing to `main` deploys to production on Render, so only push finished, tested work.
+
+## Stack
+
+| Part | Choice |
+| --- | --- |
+| API | FastAPI, SQLAlchemy 2, Postgres on Neon (SQLite locally and in tests), naive UTC datetimes |
+| Auth | Email + password, JWT, team invite code (`INVITE_CODE`) |
+| AI | Groq free tier through an OpenAI-compatible API: `openai/gpt-oss-120b` (chat and planning), a Qwen model as fallback, Whisper large v3 and turbo for speech |
+| Optional AI | Claude (`ANTHROPIC_API_KEY`): Haiku for quick replies, Sonnet for planning; Groq stays as backup and for speech |
+| Push | Web Push with VAPID (`pywebpush`), service worker `frontend/public/sw.js` |
+| Web app | React 19, Vite, TypeScript, iOS-style design, installable PWA |
+| Hosting | One Docker service on Render free (Frankfurt), API serves the built PWA. `render.yaml` |
+| Scheduler | cron-job.org calls `/api/cron/tick?secret=<CRON_SECRET>` every 30 min and `/api/health` every 14 min to keep it awake |
+| CI | `.github/workflows/ci.yml`: backend tests and frontend build on every push |
+
+Environment variable names are in `backend/app/config.py` (for example `DATABASE_URL`, `AI_API_KEY`,
+`ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `INVITE_CODE`,
+`JWT_SECRET`, `CRON_SECRET`, `ROASTS_ENABLED`, `DEFAULT_TIMEZONE`).
+
+## Code map
+
+```
+backend/app/
+  models.py        tables: workspace, user, project, member, task, task_assignees, dependency,
+                   checklist, comment, chat, attachment, pending action, notification, reminder log
+  services.py      business rules: permissions, tasks, assignees, activity log, notifications
+  ai.py            assistant: context, tools (TOOLS), approval flow, plan check, reply tidying
+  architect.py     "plan a project from an idea": design call, then deterministic scheduling
+  planning.py      timeline, critical path, forecast, and check_plan (PM rules for AI plans)
+  claude.py        Anthropic Messages API adapter (only used when ANTHROPIC_API_KEY is set)
+  files.py         reads attached PDF, Word, PowerPoint, text and images for the assistant
+  github.py        reads public repos (README, tree, issues) for planning
+  scheduler.py     run_tick: task reminders, project deadlines, morning brief, regular reminders, roasts
+  roast.py, roast_lines.py   hand-written Franko roasts (paused, see below)
+  push.py          notify() saves to the inbox and sends Web Push
+  migrate.py       forward-only column migrations and backfills
+  routers/         auth_routes, projects, team, assistant, notifications, mcp (AI connector)
+backend/tests/test_app.py   all backend tests (pytest)
+frontend/src/
+  pages/           Today, Projects, ProjectBoard, Team, Assistant, Inbox, Settings, Login
+  TaskSheet.tsx    create and edit a task: people picker, dates, checklist, comments, @mentions
+  Timeline.tsx     Gantt view with dependencies and critical path
+  components.tsx   shared UI: TaskRow, Avatar, AvatarStack, assigneesOf, Sheet
+  api.ts           API types and fetch helper; Rich.tsx renders assistant replies
+  useRecorder.ts   mic recording with live transcript snapshots; push.ts for notifications
+```
+
+## How the main features work
+
+- **Assistant.** Every change it proposes becomes a pending action the user approves, unless
+  "Apply changes right away" is on. Read tools (like reading a GitHub repo) run immediately.
+  Plans go through `check_plan` and get one revision round before the user sees them.
+- **Planning a project.** `architect.py` asks the model for a design (forced tool call), then code
+  schedules it: about 4 focused hours a day per person, load balanced by track, dependencies
+  respected, a buffer before the deadline. Tasks marked `together` go to the whole team.
+- **Several people on a task.** `task_assignees` holds everyone; `Task.assignee_id` is kept as the
+  first (lead) person so older code works. Use `Task.assignee_ids`, `services.assigned_to(uid)` for
+  queries, and `services.share_hours(t)`: a shared estimate is split between the people on it.
+  API and AI tools accept `assignee_ids` and `assign_all` (everyone in the project).
+- **Notifications.** Assigned, unblocked, review, comments and @mentions, 24 h and 2 h before due,
+  overdue, project deadline in 3 days and 1 day, morning brief at the hour each person picks.
+- **Regular reminders.** Settings → Reminders: off or every 1, 2, 3, 4 or 6 hours (default 4),
+  with quiet hours (default 11 PM to 9 AM). Times count from the end of quiet hours. Skipped when
+  there's nothing to say, another reminder went out in the last 45 minutes, or the person is
+  active in the app. `scheduler.nudges` and `build_nudge`.
+- **Roasts are paused.** `ROASTS_ENABLED` is off: no automatic roasts, the Team page 🔥 button is
+  hidden, the endpoint answers "coming soon", and Settings shows "Coming soon". Set
+  `ROASTS_ENABLED=true` on Render to bring them back. Roast text is hand-written in
+  `roast_lines.py`; don't generate roasts with the AI.
+- **AI connector.** Settings → AI connector makes a private link `/mcp/<token>` (only a hash is
+  stored). It's a standard MCP server (Streamable HTTP, stateless JSON-RPC) that works with
+  Claude, ChatGPT, Gemini CLI, Cursor and other MCP clients. Its tools reuse the assistant's.
+
+## Commands
+
+```bash
+cd backend && python -m pytest -q                      # backend tests
+cd frontend && npx tsc -b && npm run build             # type check and build
+cd backend && uvicorn app.main:app --reload            # API on :8000
+cd frontend && npm run dev                             # app on :5173, proxies /api
+```
+
+## Known limits
+
+- Groq free tier limits: gpt-oss-120b has a small tokens-per-minute budget, so long planning
+  calls can hit 429 and fall back to the second model.
+- Render free sleeps when idle; the cron ping keeps it awake. Cold starts take about a minute.
+- No App Store app. iPhone push works only from the Home Screen app (iOS 16.4 or later).
