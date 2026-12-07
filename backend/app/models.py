@@ -36,6 +36,9 @@ class User(Base):
     ai_language: Mapped[str] = mapped_column(String(8), default="en")  # assistant replies: en | ar
     roast_ok: Mapped[bool] = mapped_column(Boolean, default=False)    # opted in to roasts when slacking
     roast_level: Mapped[str] = mapped_column(String(10), default="spicy")  # mild | spicy
+    remind_every: Mapped[int] = mapped_column(Integer, default=4)  # hours between task reminders, 0 = off
+    quiet_start: Mapped[int] = mapped_column(Integer, default=23)  # no reminders from this local hour...
+    quiet_end: Mapped[int] = mapped_column(Integer, default=9)     # ...until this one
     mcp_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)  # Claude connector link
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 

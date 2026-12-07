@@ -6,8 +6,33 @@ import { useApp } from '../store'
 import { isIOS, isStandalone } from '../util'
 
 function hourLabel(h: number) {
+  if (h === 0) return '12 AM'
   if (h === 12) return '12 PM'
   return h < 12 ? `${h} AM` : `${h - 12} PM`
+}
+
+const REMIND_OPTIONS = [
+  { v: 0, label: 'Off' },
+  { v: 1, label: 'Every hour' },
+  { v: 2, label: 'Every 2 hours' },
+  { v: 3, label: 'Every 3 hours' },
+  { v: 4, label: 'Every 4 hours' },
+  { v: 6, label: 'Every 6 hours' },
+]
+
+/** The local times reminders would arrive, e.g. "9 AM, 1 PM, 5 PM and 9 PM". */
+function reminderTimes(every: number, qs: number, qe: number) {
+  if (!every) return ''
+  const start = qs === qe ? 0 : qe
+  const quiet = (h: number) => qs !== qe && (qs < qe ? h >= qs && h < qe : h >= qs || h < qe)
+  const hours: number[] = []
+  for (let k = 0; k < 24; k += every) {
+    const h = (start + k) % 24
+    if (!quiet(h)) hours.push(h)
+  }
+  const labels = hours.map(hourLabel)
+  if (labels.length > 6) return `${labels.length} times a day, from ${labels[0]} to ${labels[labels.length - 1]}`
+  return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}` : labels[0] || ''
 }
 
 export default function Settings() {
@@ -27,6 +52,12 @@ export default function Settings() {
   async function turnOn() {
     try { toast(await enablePush()); setSubscribed(true) } catch (e) { toast((e as Error).message) }
     setPerm(pushPermission())
+  }
+  async function preview() {
+    try {
+      const r = await api<{ sent: boolean; message?: string }>('/api/reminders/preview', { method: 'POST' })
+      toast(r.sent ? 'Sent. Check your notifications.' : r.message || 'Nothing to remind you about right now.')
+    } catch (e) { toast((e as Error).message) }
   }
   async function test() {
     try { await api('/api/push/test', { method: 'POST' }); toast('Sent. It should arrive in a few seconds.') } catch (e) { toast((e as Error).message) }
@@ -115,6 +146,41 @@ export default function Settings() {
           </label>
         </div>
         <p className="footnote">You get notified when a task is assigned to you, a day and two hours before it’s due, when it’s overdue, and when a task you were waiting on is done.</p>
+      </section>
+
+      <section className="section" style={{ gap: 6 }}>
+        <h3 className="group-header">Reminders</h3>
+        <div className="list">
+          <label className="row">
+            <span className="grow">Remind me</span>
+            <select value={me.remind_every} aria-label="How often to remind me"
+              onChange={(e) => { const v = Number(e.target.value); patch({ remind_every: v }, v ? 'Reminders updated' : 'Reminders off') }}>
+              {REMIND_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+            </select>
+          </label>
+          {me.remind_every > 0 && (
+            <>
+              <label className="row">
+                <span className="grow">Quiet from</span>
+                <select value={me.quiet_start} onChange={(e) => patch({ quiet_start: Number(e.target.value) })} aria-label="Quiet hours start">
+                  {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+                </select>
+              </label>
+              <label className="row">
+                <span className="grow">Quiet until</span>
+                <select value={me.quiet_end} onChange={(e) => patch({ quiet_end: Number(e.target.value) })} aria-label="Quiet hours end">
+                  {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+                </select>
+              </label>
+              <button className="row link" onClick={preview}>Send Me One Now</button>
+            </>
+          )}
+        </div>
+        <p className="footnote">
+          {me.remind_every > 0
+            ? `Around ${reminderTimes(me.remind_every, me.quiet_start, me.quiet_end)}, you get a short list of your tasks that are overdue, due in the next 2 days, or in progress. It’s skipped when there’s nothing to say or you’re already using Khotta.`
+            : 'Turn this on to get a short list of your tasks that are overdue, due soon, or in progress, as often as you like.'}
+        </p>
       </section>
 
       <ClaudeConnector />

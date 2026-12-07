@@ -9,6 +9,7 @@ from ..auth import current_user, hash_password, make_token, verify_password
 from ..config import get_settings
 from ..db import get_db
 from ..models import User, Workspace, WorkspaceMember
+from ..scheduler import REMIND_CHOICES
 from ..services import user_out
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -34,11 +35,17 @@ class SettingsIn(BaseModel):
     ai_language: str | None = None
     roast_ok: bool | None = None
     roast_level: str | None = None
+    remind_every: int | None = None
+    quiet_start: int | None = Field(default=None, ge=0, le=23)
+    quiet_end: int | None = Field(default=None, ge=0, le=23)
 
 
 def me_out(u: User) -> dict:
     return {**user_out(u), "timezone": u.timezone, "brief_hour": u.brief_hour, "ai_auto_approve": u.ai_auto_approve,
-            "ai_language": u.ai_language or "en", "roast_ok": bool(u.roast_ok), "roast_level": u.roast_level or "spicy"}
+            "ai_language": u.ai_language or "en", "roast_ok": bool(u.roast_ok), "roast_level": u.roast_level or "spicy",
+            "remind_every": u.remind_every if u.remind_every is not None else 4,
+            "quiet_start": u.quiet_start if u.quiet_start is not None else 23,
+            "quiet_end": u.quiet_end if u.quiet_end is not None else 9}
 
 
 @router.post("/register")
@@ -106,6 +113,14 @@ def update_me(body: SettingsIn, user: User = Depends(current_user), db: Session 
         if body.roast_level not in ("mild", "spicy"):
             raise HTTPException(400, "Roast level is mild or spicy")
         user.roast_level = body.roast_level
+    if body.remind_every is not None:
+        if body.remind_every not in REMIND_CHOICES:
+            raise HTTPException(400, "Reminders can be off or every 1, 2, 3, 4 or 6 hours")
+        user.remind_every = body.remind_every
+    if body.quiet_start is not None:
+        user.quiet_start = body.quiet_start
+    if body.quiet_end is not None:
+        user.quiet_end = body.quiet_end
     db.merge(user)
     db.commit()
     return me_out(user)

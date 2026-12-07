@@ -741,3 +741,80 @@ def test_planner_puts_the_whole_team_on_together_tasks():
     assert len(by["a"]["assignee_ids"]) == 1
     assert by["r"]["start_at"] >= max(by["a"]["due_at"], by["b"]["due_at"]) - timedelta(hours=5)
     assert abs(sum(out["hours"].values()) - 12) < 0.01  # 6 + 4 + 2, the shared 2h split between two people
+
+
+def test_quiet_hours_wrap_midnight():
+    from app.scheduler import is_quiet
+    assert is_quiet(23, 23, 9) and is_quiet(3, 23, 9) and not is_quiet(9, 23, 9) and not is_quiet(15, 23, 9)
+    assert is_quiet(14, 13, 15) and not is_quiet(15, 13, 15)
+    assert not any(is_quiet(h, 8, 8) for h in range(24))
+
+
+def test_regular_reminders_follow_the_settings(c, team):
+    from app.db import SessionLocal
+    from app.models import Notification, User
+    from app.scheduler import nudges
+    mo = team["Mo"]
+    sa = c.post("/api/auth/register", json={"name": "Salma", "email": "salma@x.com", "password": "secret12",
+                                            "invite_code": "team-code"}).json()
+    H_sa = H(sa["token"])
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Nudges", "member_ids": [sa["user"]["id"]]}).json()["id"]
+
+    # Nothing to say yet, so no reminder even when it's time
+    r = c.post("/api/reminders/preview", headers=H_sa).json()
+    assert r["sent"] is False
+
+    c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+           json={"title": "Write the report", "assignee_id": sa["user"]["id"],
+                 "due_at": (utcnow() + timedelta(hours=20)).isoformat() + "Z"})
+    me = c.patch("/api/auth/me", headers=H_sa, json={"remind_every": 1, "quiet_start": 0, "quiet_end": 0}).json()
+    assert me["remind_every"] == 1
+    assert c.patch("/api/auth/me", headers=H_sa, json={"remind_every": 5}).status_code == 400
+
+    def count():
+        with SessionLocal() as db:
+            return db.query(Notification).filter(Notification.user_id == sa["user"]["id"], Notification.kind == "nudge").count()
+
+    now = utcnow()
+    with SessionLocal() as db:
+        nudges(db, now); db.commit()
+    assert count() == 1
+    with SessionLocal() as db:
+        nudges(db, now + timedelta(minutes=10)); db.commit()   # same hour: no repeat
+    assert count() == 1
+    with SessionLocal() as db:
+        nudges(db, now + timedelta(minutes=70)); db.commit()   # next hour, and the last one was over 45 min ago
+    assert count() == 2
+
+    # Quiet hours: nothing during them
+    with SessionLocal() as db:
+        u = db.get(User, sa["user"]["id"])
+        u.quiet_start, u.quiet_end = 0, 23   # quiet almost all day
+        db.commit()
+        local_hour = (now + timedelta(hours=5)).replace(tzinfo=__import__("zoneinfo").ZoneInfo("UTC")) \
+            .astimezone(__import__("zoneinfo").ZoneInfo(u.timezone)).hour
+    with SessionLocal() as db:
+        nudges(db, now + timedelta(hours=5)); db.commit()
+    assert count() == (3 if local_hour == 23 else 2)
+
+    # Off means off
+    c.patch("/api/auth/me", headers=H_sa, json={"remind_every": 0, "quiet_start": 0, "quiet_end": 0})
+    with SessionLocal() as db:
+        nudges(db, now + timedelta(hours=8)); db.commit()
+    before_off = count()
+    with SessionLocal() as db:
+        nudges(db, now + timedelta(hours=9)); db.commit()
+    assert count() == before_off
+
+    # Someone working in the app right now isn't pinged
+    c.patch("/api/auth/me", headers=H_sa, json={"remind_every": 1})
+    tid = c.get(f"/api/projects/{pid}", headers=H_sa).json()["tasks"][0]["id"]
+    c.patch(f"/api/tasks/{tid}", headers=H_sa, json={"status": "in_progress"})
+    n = count()
+    with SessionLocal() as db:
+        nudges(db, utcnow() + timedelta(minutes=5)); db.commit()
+    assert count() == n
+
+    # Send one now from Settings
+    r = c.post("/api/reminders/preview", headers=H_sa).json()
+    assert r["sent"] is True and "Write the report" in r["body"]

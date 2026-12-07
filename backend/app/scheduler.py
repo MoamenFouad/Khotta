@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
-from .models import Project, ProjectMember, ReminderLog, Task, User, utcnow
+from .models import Notification, Project, ProjectMember, ReminderLog, Task, User, utcnow
 from . import roast
 from .push import notify
 from .services import assigned_to
@@ -125,12 +125,93 @@ def morning_briefs(db: Session, now: datetime) -> int:
     return sent
 
 
+REMIND_CHOICES = (0, 1, 2, 3, 4, 6)
+REMINDER_KINDS = ("brief", "nudge", "task_due_soon", "task_overdue")
+
+
+def is_quiet(hour: int, start: int, end: int) -> bool:
+    """Quiet hours can wrap midnight (23 to 9). Equal start and end means no quiet hours."""
+    if start == end:
+        return False
+    return start <= hour < end if start < end else (hour >= start or hour < end)
+
+
+def build_nudge(db: Session, u: User, now: datetime) -> tuple[str, str] | None:
+    """What a reminder would say right now, or None if there's nothing worth a ping."""
+    mine = db.scalars(
+        select(Task).join(Project, Project.id == Task.project_id)
+        .where(assigned_to(u.id), Task.status != "done", Project.status == "active")
+    ).all()
+    soon = now + timedelta(hours=48)
+    overdue = sorted([t for t in mine if t.due_at and t.due_at < now], key=lambda t: t.due_at)
+    due = sorted([t for t in mine if t.due_at and now <= t.due_at <= soon], key=lambda t: t.due_at)
+    doing = [t for t in mine if t.status == "in_progress" and t not in overdue and t not in due]
+    if not (overdue or due or doing):
+        return None
+    local_now = _local(now, u.timezone)
+
+    def when(t: Task) -> str:
+        if t in overdue:
+            return "overdue"
+        if not t.due_at:
+            return "in progress"
+        d = _local(t.due_at, u.timezone)
+        day = "today" if d.date() == local_now.date() else "tomorrow" if d.date() == (local_now + timedelta(days=1)).date() else d.strftime("%a")
+        return f"{day} {_fmt_time(t.due_at, u.timezone)}"
+
+    items = overdue + due + doing
+    if overdue:
+        title = f"{len(overdue)} task{' is' if len(overdue) == 1 else 's are'} overdue"
+    elif any(_local(t.due_at, u.timezone).date() == local_now.date() for t in due):
+        n = sum(1 for t in due if _local(t.due_at, u.timezone).date() == local_now.date())
+        title = f"{n} task{'' if n == 1 else 's'} due today"
+    elif due:
+        title = f"{len(due)} task{'' if len(due) == 1 else 's'} due soon"
+    else:
+        title = f"Keep going on {len(doing)} task{'' if len(doing) == 1 else 's'}"
+    body = " · ".join(f"{t.title} ({when(t)})" for t in items[:3])
+    if len(items) > 3:
+        body += f" · +{len(items) - 3} more"
+    return title, body
+
+
+def nudges(db: Session, now: datetime) -> int:
+    """Regular reminders, as often as each person chose, never in their quiet hours."""
+    sent = 0
+    for u in db.scalars(select(User).where(User.remind_every > 0)).all():
+        every = u.remind_every if u.remind_every in REMIND_CHOICES else 4
+        local = _local(now, u.timezone)
+        if is_quiet(local.hour, u.quiet_start, u.quiet_end):
+            continue
+        # Count slots from the end of quiet hours, so with 9 AM and every 4 h you get 9, 1, 5 and 9 PM.
+        start = u.quiet_end if u.quiet_start != u.quiet_end else 0
+        minutes = (local.hour * 60 + local.minute - start * 60) % 1440
+        day = (local - timedelta(minutes=minutes)).date().isoformat()
+        key = f"nudge:{u.id}:{day}:{every}:{minutes // (every * 60)}"
+        if db.scalar(select(ReminderLog.id).where(ReminderLog.key == key)):
+            continue
+        # Don't pile on: skip if they just got a reminder or are in the app working right now.
+        recent = db.scalar(select(Notification.id).where(
+            Notification.user_id == u.id, Notification.kind.in_(REMINDER_KINDS),
+            Notification.created_at >= now - timedelta(minutes=45)).limit(1))
+        active = roast.last_active(db, u.id)
+        if recent or (active and active >= now - timedelta(minutes=30)):
+            continue
+        msg = build_nudge(db, u, now)
+        if not msg or not _once(db, key):
+            continue
+        notify(db, u.id, "nudge", msg[0], msg[1], "/")
+        sent += 1
+    return sent
+
+
 def run_tick(db: Session, now: datetime | None = None) -> dict:
     now = now or utcnow()
     result = {
         "task_reminders": task_reminders(db, now),
         "project_deadlines": project_deadlines(db, now),
         "briefs": morning_briefs(db, now),
+        "nudges": nudges(db, now),
         "roasts": roast.auto_roasts(db, now),
     }
     db.commit()

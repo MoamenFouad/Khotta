@@ -7,7 +7,7 @@ from ..auth import current_user
 from ..config import get_settings
 from ..db import get_db
 from ..models import Notification, PushSubscription, User, utcnow
-from ..push import push_enabled, send_push
+from ..push import notify, push_enabled, send_push
 from ..services import iso
 
 router = APIRouter(prefix="/api", tags=["notifications"])
@@ -81,3 +81,16 @@ def test_push(user: User = Depends(current_user), db: Session = Depends(get_db))
     if n == 0:
         raise HTTPException(400, "No device is subscribed yet. Turn on notifications from this phone first.")
     return {"sent": n}
+
+
+@router.post("/reminders/preview")
+def reminder_preview(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Send the regular reminder now, so people can see what it looks like."""
+    from ..scheduler import build_nudge
+
+    msg = build_nudge(db, user, utcnow())
+    if not msg:
+        return {"sent": False, "message": "Nothing to remind you about right now. Reminders only come when you have tasks overdue, due in the next 2 days, or in progress."}
+    notify(db, user.id, "nudge", msg[0], msg[1], "/")
+    db.commit()
+    return {"sent": True, "title": msg[0], "body": msg[1]}
