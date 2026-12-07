@@ -88,6 +88,13 @@ frontend/src/
   first (lead) person so older code works. Use `Task.assignee_ids`, `services.assigned_to(uid)` for
   queries, and `services.share_hours(t)`: a shared estimate is split between the people on it.
   API and AI tools accept `assignee_ids` and `assign_all` (everyone in the project).
+- **Done is per person on shared tasks.** Each `task_assignees` row has `done_at`. Setting status
+  done marks only the caller's part (`services._set_shared_status`); the task's real status becomes
+  done when every part is. Others are told, and finished people drop out of reminders, workload and
+  "my tasks" (`Task.done_ids`, `Task.pending_ids`, `Task.done_for(uid)`). A project admin can close it
+  for everyone with `for_everyone: true`; someone not on the task who isn't an admin gets 403. The
+  frontend shows each person their own view with `viewStatus` / `isDoneFor` in `components.tsx`,
+  and the task sheet has a Progress section. API task fields: `done_ids`, `parts`.
 - **Notifications.** Assigned, unblocked, review, comments and @mentions, 24 h and 2 h before due,
   overdue, project deadline in 3 days and 1 day, morning brief at the hour each person picks.
 - **Regular reminders.** Settings → Reminders: off or every 1, 2, 3, 4 or 6 hours (default 4),

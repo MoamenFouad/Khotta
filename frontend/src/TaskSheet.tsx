@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type ChecklistItem, type Comment, type Priority, type Status, type Task } from './api'
-import { Avatar, I, Sheet, SheetNav, assigneesOf } from './components'
+import { Avatar, I, Sheet, SheetNav, assigneesOf, viewStatus } from './components'
 import { useApp } from './store'
-import { STATUSES, STATUS_LABEL, fromLocalInput, shortAgo, toLocalInput } from './util'
+import { STATUSES, STATUS_LABEL, dueLabel, fromLocalInput, shortAgo, toLocalInput } from './util'
 
 interface Props {
   open: boolean
@@ -40,14 +40,14 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
     if (!open) return
     setTitle(task?.title || '')
     setDescription(task?.description || '')
-    setStatus(task?.status || defaultStatus || 'todo')
+    setStatus(task ? viewStatus(task, me?.id) : defaultStatus || 'todo')  // a shared task shows your own part
     setPriority(task?.priority || 'medium')
     setAssignees(task ? assigneesOf(task) : [])
     setDue(toLocalInput(task?.due_at || null))
     setStart(toLocalInput(task?.start_at || null))
     setHours(task?.estimate_hours ?? null)
     setDeps(task?.depends_on || [])
-  }, [open, task, defaultStatus])
+  }, [open, task, defaultStatus, me?.id])
 
   const others = tasks.filter((t) => t.id !== task?.id && (t.status !== 'done' || deps.includes(t.id)))
 
@@ -78,6 +78,16 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
     } finally {
       setBusy(false)
     }
+  }
+
+  async function closeForEveryone() {
+    if (!task || !confirm(`Close “${task.title}” for everyone? It counts as done even for people who haven’t finished their part.`)) return
+    try {
+      await api(`/api/tasks/${task.id}`, { method: 'PATCH', body: { status: 'done', for_everyone: true } })
+      toast('Closed for everyone')
+      onChanged()
+      onClose()
+    } catch (e) { toast((e as Error).message) }
   }
 
   async function remove() {
@@ -196,6 +206,26 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
           </div>
         )}
 
+        {task && task.parts.length > 1 && (
+          <div className="section" style={{ gap: 6 }}>
+            <h3 className="group-header">Progress<span>{task.status === 'done' ? 'All done' : `${task.done_ids.length} of ${task.parts.length} done`}</span></h3>
+            <div className="list">
+              {task.parts.map((p) => {
+                const m = members.find((x) => x.id === p.user_id)
+                const finished = task.status === 'done' || !!p.done_at
+                return (
+                  <div className="row" key={p.user_id}>
+                    <Avatar id={p.user_id} name={m?.name} size={28} />
+                    <span className="grow">{p.user_id === me?.id ? 'You' : (m?.name || 'Someone').split(' ')[0]}</span>
+                    <span className={`value ${finished ? 'part-done' : ''}`}>{p.done_at ? `Done · ${dueLabel(p.done_at)}` : finished ? 'Done' : 'Not done yet'}</span>
+                  </div>
+                )
+              })}
+              {isAdmin && task.status !== 'done' && <button className="row link" onClick={closeForEveryone}>Close for Everyone</button>}
+            </div>
+            <p className="footnote">Each person marks their own part done, and the task finishes when everyone has{isAdmin ? ', or when you close it for everyone' : ''}.</p>
+          </div>
+        )}
         {task && <Checklist taskId={task.id} onChanged={onChanged} />}
         {task && <Comments taskId={task.id} members={members} onChanged={onChanged} />}
 

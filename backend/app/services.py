@@ -155,6 +155,8 @@ def task_out(db: Session, t: Task) -> dict:
         "priority": t.priority,
         "assignee_id": t.assignee_id,
         "assignee_ids": t.assignee_ids,
+        "done_ids": t.done_ids,
+        "parts": [{"user_id": a.user_id, "done_at": iso(a.done_at)} for a in t.assignee_links] if t.shared else [],
         "due_at": iso(t.due_at),
         "estimate_hours": t.estimate_hours,
         "start_at": iso(t.start_at),
@@ -325,8 +327,64 @@ def _set_assignees(db: Session, t: Task, ids: list[int]) -> list[int]:
             t.assignee_links.append(TaskAssignee(user_id=uid, position=i))
     t.assignee_links.sort(key=lambda a: a.position)
     t.assignee_id = ids[0] if ids else None
+    _settle_shared(t)
     db.flush()
     return [u for u in ids if u not in before]
+
+
+def _settle_shared(t: Task) -> None:
+    """Keep a shared task's status in line with its parts after people are added or removed."""
+    if len(t.assignee_links) < 2:
+        return
+    parts_done = [a for a in t.assignee_links if a.done_at]
+    if t.status != "done" and parts_done and len(parts_done) == len(t.assignee_links):
+        t.status, t.completed_at = "done", utcnow()   # the last unfinished person was taken off
+    elif t.status == "done" and parts_done and len(parts_done) < len(t.assignee_links):
+        t.status, t.completed_at = "in_progress", None  # someone new joined a finished task
+
+
+def _set_shared_status(db: Session, user: User, t: Task, st: str, for_everyone: bool) -> None:
+    """Status changes on a task with several people: done means done for you, not for everyone."""
+    mine = next((a for a in t.assignee_links if a.user_id == user.id), None)
+    admin = project_role(db, t.project_id, user) == "admin"
+    now = utcnow()
+    if st == "done":
+        if for_everyone or not mine:
+            if not admin:
+                raise ServiceError(403, "This task is shared: each person marks their own part done, "
+                                        "and a project admin can close it for everyone")
+            if t.status != "done":
+                for a in t.assignee_links:
+                    a.done_at = a.done_at or now
+                log_activity(db, t.project_id, user, "task_closed_for_all", t.title, t.id)
+        elif not mine.done_at:
+            mine.done_at = now
+            log_activity(db, t.project_id, user, "part_done", t.title, t.id)
+            left = [a.user_id for a in t.assignee_links if not a.done_at]
+            for uid in left:
+                notify(db, uid, "part_done", f"{user.name.split()[0]} finished their part",
+                       f"{user.name} finished their part of “{t.title}”. "
+                       + ("You're the last one left." if len(left) == 1 else f"{len(left)} people left, including you."),
+                       f"/projects/{t.project_id}?task={t.id}")
+        if all(a.done_at for a in t.assignee_links):
+            t.status, t.completed_at = "done", now
+        elif t.status in ("backlog", "todo"):
+            t.status = "in_progress"
+        return
+    # Moving out of done
+    if mine and mine.done_at:
+        mine.done_at = None  # only your part reopens
+        log_activity(db, t.project_id, user, "part_reopened", t.title, t.id)
+        if t.status == "done":
+            t.status, t.completed_at = ("in_progress" if any(a.done_at for a in t.assignee_links) else st), None
+        elif st not in ("backlog", "todo"):
+            t.status = st
+    elif t.status == "done":
+        for a in t.assignee_links:  # reopening a finished task reopens it for everyone
+            a.done_at = None
+        t.status, t.completed_at = st, None
+    else:
+        t.status = st
 
 
 def _notify_assigned(db: Session, actor: User, task: Task, new_ids: list[int]):
@@ -379,6 +437,7 @@ def update_task(db: Session, user: User, task_id: int, **fields) -> Task:
     project = db.get(Project, t.project_id)
     old_status = t.status
     new_ids: list[int] | None = None
+    by_parts = False  # the status changed because someone finished or reopened their part
 
     if fields.get("title") is not None:
         if not fields["title"].strip():
@@ -409,8 +468,14 @@ def update_task(db: Session, user: User, task_id: int, **fields) -> Task:
         st = fields["status"]
         if st not in TASK_STATUSES:
             raise ServiceError(400, f"Status must be one of {TASK_STATUSES}")
-        t.status = st
-        t.completed_at = utcnow() if st == "done" else None
+        view = "done" if t.done_for(user.id) else t.status
+        if t.shared:
+            if st != view or fields.get("for_everyone"):
+                _set_shared_status(db, user, t, st, bool(fields.get("for_everyone")))
+                by_parts = True
+        else:
+            t.status = st
+            t.completed_at = utcnow() if st == "done" else None
     db.flush()
 
     if new_ids is not None:
@@ -418,7 +483,8 @@ def update_task(db: Session, user: User, task_id: int, **fields) -> Task:
         log_activity(db, t.project_id, user, "task_assigned", ",".join(map(str, t.assignee_ids)), t.id)
 
     if t.status != old_status:
-        log_activity(db, t.project_id, user, "task_moved", f"{old_status}->{t.status}", t.id)
+        if not by_parts or t.status == "done":  # parts already have their own log lines
+            log_activity(db, t.project_id, user, "task_moved", f"{old_status}->{t.status}", t.id)
         if t.status == "review":
             admins = db.scalars(select(ProjectMember.user_id).where(
                 ProjectMember.project_id == t.project_id, ProjectMember.role == "admin")).all()
@@ -440,7 +506,7 @@ def _notify_unblocked(db: Session, actor: User, done_task: Task, project: Projec
         w = db.get(Task, wid)
         if not w or w.status == "done" or is_blocked(db, w):
             continue
-        for uid in w.assignee_ids:
+        for uid in w.pending_ids:
             notify(db, uid, "task_unblocked", "You can start now",
                    f"“{done_task.title}” is done, so “{w.title}” is unblocked", f"/projects/{project.id}?task={w.id}")
 

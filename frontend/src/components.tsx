@@ -59,15 +59,23 @@ export function assigneesOf(t: { assignee_id: number | null; assignee_ids?: numb
   return t.assignee_id ? [t.assignee_id] : []
 }
 
-export function AvatarStack({ ids, size = 30, max = 3 }: { ids: number[]; size?: number; max?: number }) {
+/** On a shared task, done means done for you: your view shows it done once your part is. */
+export function isDoneFor(t: { status: string; done_ids?: number[] }, meId?: number): boolean {
+  return t.status === 'done' || (!!meId && !!t.done_ids?.includes(meId))
+}
+export function viewStatus<S extends string>(t: { status: S; done_ids?: number[] }, meId?: number): S | 'done' {
+  return isDoneFor(t, meId) ? 'done' : t.status
+}
+
+export function AvatarStack({ ids, size = 30, max = 3, doneIds = [] }: { ids: number[]; size?: number; max?: number; doneIds?: number[] }) {
   const { people } = useApp()
   if (ids.length <= 1) return <Avatar id={ids[0]} name={people[ids[0] || 0]?.name} size={size} />
   const shown = ids.slice(0, ids.length > max ? max - 1 : max)
   const extra = ids.length - shown.length
-  const names = ids.map((i) => people[i]?.name?.split(' ')[0]).filter(Boolean).join(', ')
+  const names = ids.map((i) => `${people[i]?.name?.split(' ')[0] || ''}${doneIds.includes(i) ? ' (done)' : ''}`).filter(Boolean).join(', ')
   return (
     <span className="avatars" role="img" aria-label={names} title={names}>
-      {shown.map((i) => <Avatar key={i} id={i} name={people[i]?.name} size={size} />)}
+      {shown.map((i) => <span key={i} className={doneIds.includes(i) ? 'av-done' : undefined}><Avatar id={i} name={people[i]?.name} size={size} /></span>)}
       {extra > 0 && <span className="avatar more" style={{ width: size, height: size, fontSize: size * 0.36 }}>+{extra}</span>}
     </span>
   )
@@ -100,14 +108,18 @@ interface TaskRowProps {
 }
 
 export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blocks = 0, waitsFor, rich }: TaskRowProps) {
-  const done = task.status === 'done'
+  const { me } = useApp()
+  const done = isDoneFor(task, me?.id)
+  const shared = assigneesOf(task).length > 1
+  const partsLeft = shared && task.status !== 'done' ? assigneesOf(task).length - (task.done_ids?.length || 0) : 0
   const state = dueState(task.due_at, done)
   const hot = task.priority === 'high' || task.priority === 'urgent'
   const dueText = task.due_at ? dueLabel(task.due_at) : ''
   return (
     <div className={`task-row ${done ? 'done' : ''}`}>
       <button className={`check ${done ? 'on' : ''}`} onClick={onToggle}
-        aria-label={done ? `Mark “${task.title}” not done` : `Complete “${task.title}”`}>
+        aria-label={done ? `Mark “${task.title}” not done${shared && task.status !== 'done' ? ' for you' : ''}`
+          : shared ? `Mark your part of “${task.title}” done` : `Complete “${task.title}”`}>
         {done && <I.check size={14} color="#fff" />}
       </button>
       <button className="task-main" onClick={onOpen}>
@@ -118,6 +130,7 @@ export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blo
               {state === 'overdue' ? `Overdue, ${dueText}` : dueText}</span>}
             {hot && <span className={`tag ${task.priority === 'urgent' ? 'red' : 'orange'}`}>{PRIORITY_LABEL[task.priority]}</span>}
             {task.blocked && <span className="tag purple">Waiting</span>}
+            {shared && task.status !== 'done' && <span className={`tag ${task.done_ids?.length ? 'green' : ''}`}>{task.done_ids?.length || 0} of {assigneesOf(task).length} done</span>}
             {blocks > 0 && <span className="tag">Blocks {blocks}</span>}
             {task.estimate_hours ? <span className="tag blue">{task.estimate_hours} h</span> : null}
             {task.checklist_total > 0 && <span className={`tag ${task.checklist_done === task.checklist_total ? 'green' : ''}`}>☑ {task.checklist_done}/{task.checklist_total}</span>}
@@ -128,12 +141,13 @@ export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blo
             <span className="task-sub">
               {dueText && <span className={state === 'overdue' ? 'late' : state === 'today' ? 'soon' : ''}>{dueText}</span>}
               {dueText && projectName ? ' · ' : ''}{projectName}
+              {partsLeft > 0 && done ? ` · waiting on ${partsLeft} more` : ''}
             </span>
           )
         )}
         {!rich && task.blocked && <span className="task-note"><I.lock />{waitsFor ? `Waiting for ${waitsFor}` : 'Waiting on another task'}</span>}
       </button>
-      {showAssignee ? <AvatarStack ids={assigneesOf(task)} size={30} />
+      {showAssignee ? <AvatarStack ids={assigneesOf(task)} size={30} doneIds={task.status === 'done' ? [] : task.done_ids} />
         : hot && !done && <span className="flag" role="img" aria-label={`${PRIORITY_LABEL[task.priority]} priority`}>
           <I.flag color={task.priority === 'urgent' ? '#FF3B30' : '#FF9500'} /></span>}
     </div>

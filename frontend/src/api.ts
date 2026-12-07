@@ -60,6 +60,8 @@ export interface Task {
   priority: Priority
   assignee_id: number | null
   assignee_ids: number[]
+  done_ids: number[]                                        // who finished their part of a shared task
+  parts: { user_id: number; done_at: string | null }[]      // only for shared tasks
   due_at: string | null
   estimate_hours: number | null
   start_at: string | null

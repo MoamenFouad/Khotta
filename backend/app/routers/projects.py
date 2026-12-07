@@ -56,6 +56,7 @@ class TaskPatch(BaseModel):
     due_at: str | None = None
     priority: str | None = None
     status: str | None = None
+    for_everyone: bool | None = None  # admins: close a shared task for everyone
     estimate_hours: float | None = None
     start_at: str | None = None
     position: float | None = None

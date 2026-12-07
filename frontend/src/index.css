@@ -537,3 +537,7 @@ h1, h2, h3, p { margin: 0; }
 .picker-note { flex-basis: 100%; margin: 2px 0 0; font-size: 13px; color: var(--label2); }
 
 .soon-badge { font-size: 13px; font-weight: 600; color: var(--tint); background: var(--fill); padding: 3px 10px; border-radius: 10px; white-space: nowrap; }
+
+/* ---------- shared tasks: each person's part ---------- */
+.avatars .av-done { opacity: 0.4; }
+.value.part-done { color: var(--green, #34C759); font-weight: 500; }

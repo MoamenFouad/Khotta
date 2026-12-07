@@ -31,7 +31,7 @@ def team(user: User = Depends(current_user), db: Session = Depends(get_db)):
                             .where(WorkspaceMember.workspace_id == wid)).all())
     people = []
     for u in workspace_users(db, wid):
-        mine = [t for t in open_tasks if u.id in t.assignee_ids]
+        mine = [t for t in open_tasks if u.id in t.pending_ids]
         people.append({
             **user_out(u),
             "team_role": roles.get(u.id, "member"),
@@ -103,7 +103,7 @@ def summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
         per = {}
         for t in open_all:
             if t.due_at and s <= t.due_at < e:
-                for uid in t.assignee_ids:
+                for uid in t.pending_ids:
                     per[uid] = per.get(uid, 0) + share_hours(t, 1)
         local = s.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(tz))
         days.append({"date": local.date().isoformat(), "hours": {str(k): round(v, 1) for k, v in per.items()}})
@@ -164,7 +164,7 @@ def my_tasks(user: User = Depends(current_user), db: Session = Depends(get_db)):
     rank = {"urgent": 0, "high": 1, "medium": 2, "low": 3}
     far = utcnow() + timedelta(days=3650)
     rows = sorted(rows, key=lambda t: (t.due_at or far, rank.get(t.priority, 2)))
-    return [task_out(db, t) for t in rows]
+    return [task_out(db, t) for t in rows if user.id in t.pending_ids]  # your finished parts drop off
 
 
 @router.post("/{user_id}/roast")

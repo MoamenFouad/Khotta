@@ -197,6 +197,7 @@ _task_fields = {
     "assignee_ids": {"type": ["array", "null"], "items": {"type": "integer"},
                      "description": "several people sharing the task (user ids). Replaces everyone currently on it."},
     "assign_all": {"type": "boolean", "description": "put everyone in the project on this task"},
+    "for_everyone": {"type": "boolean", "description": "admins only, with status done: close a shared task for everyone, not just the user's part"},
     "due_at": {"type": ["string", "null"], "description": "ISO 8601 with the user's UTC offset, e.g. 2026-12-07T18:00:00+02:00"},
     "priority": {"type": "string", "enum": ["low", "medium", "high", "urgent"]},
     "estimate_hours": {"type": ["number", "null"], "description": "focused hours of work, 2 to 8 is a good task size"},
@@ -400,14 +401,14 @@ def describe(db: Session, user: User, tool: str, args: dict) -> str:
     return tool
 
 
-_TASK_KEYS = ("title", "description", "assignee_id", "assignee_ids", "assign_all", "due_at", "priority",
+_TASK_KEYS = ("title", "description", "assignee_id", "assignee_ids", "assign_all", "for_everyone", "due_at", "priority",
               "estimate_hours", "status", "start_at")
 
 
 def _create_plan(db: Session, user: User, pid: int, items: list[dict], tz: str) -> list[int]:
     refs: dict[str, int] = {}
     for item in items:
-        kw = {k: item[k] for k in _TASK_KEYS if k in item and item[k] is not None}
+        kw = {k: item[k] for k in _TASK_KEYS if k in item and item[k] is not None and k != "for_everyone"}
         kw["due_at"] = _dt(item.get("due_at"), tz)
         kw["start_at"] = _dt(item.get("start_at"), tz)
         t = S.create_task(db, user, pid, depends_on=item.get("depends_on") or [], **kw)
@@ -425,7 +426,7 @@ def execute(db: Session, user: User, tool: str, args: dict) -> str:
     """Run one tool through the same services the UI uses. Returns a short result string."""
     tz = user.timezone
     if tool == "create_task":
-        kw = {k: args[k] for k in _TASK_KEYS if k in args and args[k] is not None}
+        kw = {k: args[k] for k in _TASK_KEYS if k in args and args[k] is not None and k != "for_everyone"}
         kw["due_at"] = _dt(args.get("due_at"), tz)
         kw["start_at"] = _dt(args.get("start_at"), tz)
         t = S.create_task(db, user, int(args["project_id"]), depends_on=args.get("depends_on") or [], **kw)
@@ -509,9 +510,10 @@ def build_context(db: Session, user: User) -> str:
             deps = S.dependencies_of(db, t.id)
             dep = f" waits_for {deps}" if deps else ""
             est = f"; {t.estimate_hours:g}h" if t.estimate_hours else "; no estimate"
-            who = " + ".join(names.get(u, str(u)) for u in t.assignee_ids) or "unassigned"
+            who = " + ".join(names.get(u, str(u)) + (" (their part done)" if u in t.done_ids and t.status != "done" else "")
+                             for u in t.assignee_ids) or "unassigned"
             lines.append(f"  · task {t.id} [{t.status}] «{t.title}» → {who}; due {due}{late}{est}; {t.priority}{dep}")
-            for uid in t.assignee_ids:
+            for uid in t.pending_ids:
                 load[uid] = load.get(uid, 0) + 1
                 if t.due_at and t.due_at <= week:
                     hours[uid] = hours.get(uid, 0) + S.share_hours(t)
@@ -561,6 +563,8 @@ Using the tools:
   everyone, all of us, kolena or the whole team. Most tasks should still have one owner; share only work that's
   really done together (a presentation rehearsal, a final review) or that the user asked to share.
   A shared task's estimate is the total, split between the people on it.
+- On a shared task each person marks their own part done (status done = done for the user who asked).
+  It closes when everyone has finished. Only a project admin can close it for everyone (for_everyone=true).
 - Your plan is checked before it's shown. If the check sends back problems, fix them all and call the tool again with
   the full corrected plan. If a flagged point is intentional, keep it and say why in one line.
 - You can read public GitHub repos. When the user shares a repo link, its summary is added to the conversation;

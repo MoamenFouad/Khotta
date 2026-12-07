@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type ActivityItem, type Project, type Summary, type Task } from '../api'
-import { Avatar, Empty, I, Spinner, TaskRow } from '../components'
+import { Avatar, Empty, I, Spinner, TaskRow, isDoneFor } from '../components'
 import { enablePush, pushPermission } from '../push'
 import { useApp } from '../store'
 import { countdown, describeActivity, dueState, isIOS, isStandalone, sameLocalDay, shortAgo, PRIORITY_LABEL } from '../util'
@@ -68,7 +68,7 @@ export default function Today() {
   const open = (t: Task) => nav(`/projects/${t.project_id}?task=${t.id}`)
   const pname = (t: Task) => projects[t.project_id]?.name
   const row = (t: Task) => (
-    <TaskRow key={t.id} task={t} onOpen={() => open(t)} onToggle={() => setStatus(t, t.status === 'done' ? 'todo' : 'done')} projectName={pname(t)} />
+    <TaskRow key={t.id} task={t} onOpen={() => open(t)} onToggle={() => setStatus(t, isDoneFor(t, me?.id) ? 'todo' : 'done')} projectName={pname(t)} />
   )
 
   const groups: { key: string; title: string; red?: boolean; items: Task[] }[] = []

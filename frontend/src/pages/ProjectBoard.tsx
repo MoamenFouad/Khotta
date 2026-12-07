@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, type ProjectDetail, type Status, type Task } from '../api'
-import { Avatar, AvatarStack, I, Sheet, SheetNav, Spinner, TaskRow, assigneesOf } from '../components'
+import { Avatar, AvatarStack, I, Sheet, SheetNav, Spinner, TaskRow, assigneesOf, isDoneFor, viewStatus } from '../components'
 import { TaskSheet } from '../TaskSheet'
 import { Timeline } from '../Timeline'
 import { useApp } from '../store'
@@ -51,9 +51,9 @@ export default function ProjectBoard() {
   const visible = useMemo(() => (data?.tasks || []).filter((t) => !mineOnly || (!!me && assigneesOf(t).includes(me.id))), [data, mineOnly, me])
   const byStage = useMemo(() => {
     const out: Record<Status, Task[]> = { backlog: [], todo: [], in_progress: [], review: [], done: [] }
-    visible.forEach((t) => out[t.status].push(t))
+    visible.forEach((t) => out[viewStatus(t, me?.id)].push(t))  // a shared task you finished sits in your Done
     return out
-  }, [visible])
+  }, [visible, me])
 
   // Open the board on the first stage that has something in it.
   const hasData = !!data
@@ -79,7 +79,7 @@ export default function ProjectBoard() {
 
   async function toggle(t: Task) {
     try {
-      await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { status: t.status === 'done' ? 'todo' : 'done' } })
+      await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { status: isDoneFor(t, me?.id) ? 'todo' : 'done' } })
       load(); refreshTeam()
     } catch (e) { toast((e as Error).message) }
   }
@@ -96,6 +96,9 @@ export default function ProjectBoard() {
       const to = a.detail.split('->')[1] as Status
       return to === 'done' ? `${who} finished ${t}` : `${who} moved ${t} to ${STATUS_LABEL[to]}`
     }
+    if (a.action === 'part_done') return `${who} finished ${a.user_id === me?.id ? 'your' : 'their'} part of ${t}`
+    if (a.action === 'part_reopened') return `${who} reopened ${a.user_id === me?.id ? 'your' : 'their'} part of ${t}`
+    if (a.action === 'task_closed_for_all') return `${who} closed ${t} for everyone`
     if (a.action === 'task_created') return `${who} added ${t}`
     if (a.action === 'task_assigned') return `${who} reassigned ${t}`
     if (a.action === 'task_deleted') return `${who} deleted “${a.detail}”`
@@ -177,7 +180,7 @@ export default function ProjectBoard() {
                     <button style={{ border: 0, background: 'none', padding: 0, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 8, color: 'inherit' }} onClick={() => openTask(t)}>
                       <span className="t" dir="auto">{t.title}</span>
                       <span className="meta">
-                        <AvatarStack ids={assigneesOf(t)} size={22} />
+                        <AvatarStack ids={assigneesOf(t)} size={22} doneIds={t.status === 'done' ? [] : t.done_ids} />
                         {t.due_at && <span className={`tag ${state === 'overdue' ? 'red' : state === 'today' ? 'orange' : ''}`}>{shortDate(t.due_at)}</span>}
                         {t.blocked && t.status !== 'done' && <span className="tag purple">Waiting</span>}
                         {t.checklist_total > 0 && <span className="tag">☑ {t.checklist_done}/{t.checklist_total}</span>}
@@ -231,7 +234,7 @@ export default function ProjectBoard() {
                     <span dir="auto">{t.title}</span>
                     <span style={{ fontSize: 15, color: '#6C6C70' }}>Starts when {t.depends_on.map(titleOf).filter(Boolean).join(' and ')} {t.depends_on.length > 1 ? 'are' : 'is'} done</span>
                   </span>
-                  <AvatarStack ids={assigneesOf(t)} size={28} />
+                  <AvatarStack ids={assigneesOf(t)} size={28} doneIds={t.status === 'done' ? [] : t.done_ids} />
                 </button>
               ))}
             </div>

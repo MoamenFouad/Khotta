@@ -111,12 +111,34 @@ class Task(Base):
             ids.insert(0, self.assignee_id)
         return ids
 
+    @property
+    def shared(self) -> bool:
+        return len(self.assignee_ids) > 1
+
+    @property
+    def done_ids(self) -> list[int]:
+        """People who finished their part of a shared task (everyone, once the task is done)."""
+        if self.status == "done":
+            return self.assignee_ids
+        return [a.user_id for a in self.assignee_links if a.done_at] if self.shared else []
+
+    @property
+    def pending_ids(self) -> list[int]:
+        """People who still have work on this task."""
+        done = set(self.done_ids)
+        return [u for u in self.assignee_ids if u not in done]
+
+    def done_for(self, user_id: int) -> bool:
+        return self.status == "done" or user_id in self.done_ids
+
 
 class TaskAssignee(Base):
     __tablename__ = "task_assignees"
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
+    # On a shared task each person marks their own part done; the task closes when everyone has.
+    done_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class TaskDependency(Base):

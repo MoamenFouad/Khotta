@@ -19,6 +19,7 @@ COLUMNS = [
     ("users", "roast_ok", "BOOLEAN DEFAULT FALSE"),
     ("users", "roast_level", "VARCHAR(10) DEFAULT 'spicy'"),
     ("users", "remind_every", "INTEGER DEFAULT 4"),
+    ("task_assignees", "done_at", "TIMESTAMP"),
     ("users", "quiet_start", "INTEGER DEFAULT 23"),
     ("users", "quiet_end", "INTEGER DEFAULT 9"),
 ]

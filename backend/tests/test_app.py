@@ -835,3 +835,99 @@ def test_roasts_can_be_paused(c, team, monkeypatch):
     assert not any(p["roast_ok"] for p in people)
     with SessionLocal() as db:
         assert run_tick(db)["roasts"] == 0
+
+
+def test_shared_task_is_done_per_person(c, team):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]),
+                 json={"name": "Parts", "member_ids": [ya["id"], no["id"]]}).json()["id"]
+    # Mo creates the project, so he's its admin; Yassin and Nour are members.
+    after = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]), json={"title": "Present it"}).json()
+    t = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+               json={"title": "Write the report", "assignee_ids": [ya["id"], no["id"]], "estimate_hours": 6,
+                     "due_at": (utcnow() + timedelta(hours=20)).isoformat() + "Z"}).json()
+    c.post(f"/api/tasks/{after['id']}/dependencies", headers=H(mo["token"]), json={"depends_on_id": t["id"]})
+    unread = lambda n: c.get("/api/notifications", headers=H(team[n]["token"])).json()["unread"]  # noqa: E731
+    nour_before = unread("Nour")
+    hours = lambda: {p["id"]: p["hours"] for p in c.get("/api/team", headers=H(mo["token"])).json()["people"]}  # noqa: E731
+    h0 = hours()
+
+    # Yassin finishes his part: done for him only
+    r = c.patch(f"/api/tasks/{t['id']}", headers=H(ya["token"]), json={"status": "done"})
+    assert r.status_code == 200, r.text
+    x = r.json()
+    assert x["status"] == "in_progress" and x["done_ids"] == [ya["id"]]
+    assert [p["user_id"] for p in x["parts"] if p["done_at"]] == [ya["id"]]
+    assert unread("Nour") == nour_before + 1  # told that Yassin finished
+    assert t["id"] not in [y["id"] for y in c.get("/api/team/my-tasks", headers=H(ya["token"])).json()]
+    assert t["id"] in [y["id"] for y in c.get("/api/team/my-tasks", headers=H(no["token"])).json()]
+    h1 = hours()
+    assert h0[ya["id"]] - h1[ya["id"]] == 3 and h1[no["id"]] == h0[no["id"]]  # his finished share stops counting
+    # Saving the sheet again with the same view status changes nothing
+    assert c.patch(f"/api/tasks/{t['id']}", headers=H(ya["token"]), json={"status": "done", "title": "Write the report"}).json()["done_ids"] == [ya["id"]]
+
+    # Someone not on the task can't finish it; the admin can close it for everyone, but first...
+    outsider_try = c.patch(f"/api/tasks/{t['id']}", headers=H(no["token"]), json={"status": "done", "for_everyone": True})
+    assert outsider_try.status_code == 403  # Nour is on it but isn't an admin
+
+    # Yassin reopens his part, then finishes again
+    x = c.patch(f"/api/tasks/{t['id']}", headers=H(ya["token"]), json={"status": "todo"}).json()
+    assert x["done_ids"] == [] and x["status"] == "in_progress"
+    c.patch(f"/api/tasks/{t['id']}", headers=H(ya["token"]), json={"status": "done"})
+
+    # Nour finishes last: now the whole task is done and the next task unblocks
+    x = c.patch(f"/api/tasks/{t['id']}", headers=H(no["token"]), json={"status": "done"}).json()
+    assert x["status"] == "done" and sorted(x["done_ids"]) == sorted([ya["id"], no["id"]])
+    nxt = next(y for y in c.get(f"/api/projects/{pid}", headers=H(mo["token"])).json()["tasks"] if y["id"] == after["id"])
+    assert nxt["blocked"] is False
+
+    # Reopening the finished task (by someone not on it) reopens it for everyone
+    x = c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"status": "in_progress"}).json()
+    assert x["status"] == "in_progress" and x["done_ids"] == []
+
+    # The admin closes it for everyone
+    x = c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"status": "done"}).json()
+    assert x["status"] == "done"
+    acts = [a["action"] for a in c.get(f"/api/projects/{pid}/activity", headers=H(mo["token"])).json()]
+    assert "task_closed_for_all" in acts and "part_done" in acts
+
+
+def test_shared_task_members_who_are_not_on_it_cannot_close_it(c, team):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]),
+                 json={"name": "Not mine", "member_ids": [ya["id"], no["id"]]}).json()["id"]
+    t = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+               json={"title": "Pair on the API", "assignee_ids": [mo["id"], ya["id"]]}).json()
+    assert c.patch(f"/api/tasks/{t['id']}", headers=H(no["token"]), json={"status": "done"}).status_code == 403
+    # Taking the last unfinished person off completes it
+    c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"status": "done"})
+    x = c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"assignee_ids": [mo["id"], no["id"]]}).json()
+    assert x["status"] == "in_progress"  # Nour joined, her part isn't done
+    x = c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"assignee_ids": [mo["id"], ya["id"], no["id"]]}).json()
+    x = c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"assignee_ids": [mo["id"]]}).json()
+    assert x["parts"] == []  # back to one person: a normal task again
+
+
+def test_reminders_skip_people_who_finished_their_part(c, team):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]),
+                 json={"name": "Remind parts", "member_ids": [ya["id"], no["id"]]}).json()["id"]
+    t = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+               json={"title": "Record the video", "assignee_ids": [ya["id"], no["id"]],
+                     "due_at": (utcnow() + timedelta(hours=1)).isoformat() + "Z"}).json()
+    c.patch(f"/api/tasks/{t['id']}", headers=H(ya["token"]), json={"status": "done"})
+    r = c.post("/api/cron/tick?secret=cron").json()
+    assert r["task_reminders"] == 1  # only Nour
+
+
+def test_finishing_a_part_logs_only_the_part(c, team):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Log", "member_ids": [ya["id"], no["id"]]}).json()["id"]
+    t = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+               json={"title": "Film it", "assignee_ids": [ya["id"], no["id"]]}).json()
+    c.patch(f"/api/tasks/{t['id']}", headers=H(ya["token"]), json={"status": "done"})
+    acts = [a["action"] for a in c.get(f"/api/projects/{pid}/activity", headers=H(mo["token"])).json()]
+    assert "part_done" in acts and "task_moved" not in acts
+    c.patch(f"/api/tasks/{t['id']}", headers=H(no["token"]), json={"status": "done"})
+    acts = [a["action"] for a in c.get(f"/api/projects/{pid}/activity", headers=H(mo["token"])).json()]
+    assert acts.count("part_done") == 2 and "task_moved" in acts  # the whole task finishing is logged too

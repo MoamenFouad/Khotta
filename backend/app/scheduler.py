@@ -55,7 +55,7 @@ def task_reminders(db: Session, now: datetime) -> int:
         stamp = t.due_at.isoformat()
         url = f"/projects/{t.project_id}?task={t.id}"
         left = t.due_at - now
-        for uid in t.assignee_ids:
+        for uid in t.pending_ids:  # people who already finished their part aren't reminded
             user = db.get(User, uid)
             if not user:
                 continue
@@ -143,6 +143,7 @@ def build_nudge(db: Session, u: User, now: datetime) -> tuple[str, str] | None:
         select(Task).join(Project, Project.id == Task.project_id)
         .where(assigned_to(u.id), Task.status != "done", Project.status == "active")
     ).all()
+    mine = [t for t in mine if u.id in t.pending_ids]
     soon = now + timedelta(hours=48)
     overdue = sorted([t for t in mine if t.due_at and t.due_at < now], key=lambda t: t.due_at)
     due = sorted([t for t in mine if t.due_at and now <= t.due_at <= soon], key=lambda t: t.due_at)
