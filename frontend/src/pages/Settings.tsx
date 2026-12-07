@@ -183,7 +183,7 @@ export default function Settings() {
         </p>
       </section>
 
-      <ClaudeConnector />
+      <AIConnector />
 
       <div className="list"><button className="row danger" onClick={signOut}>Sign Out</button></div>
     </main>
@@ -191,31 +191,40 @@ export default function Settings() {
 }
 
 
-function ClaudeConnector() {
+const AI_APPS = [
+  { id: 'claude', label: 'Claude', steps: 'In Claude, open Settings, then Connectors, tap Add custom connector, and paste the link.' },
+  { id: 'chatgpt', label: 'ChatGPT', steps: 'In ChatGPT, open Settings, then Connectors (or Apps). Turn on Developer mode under Advanced if it asks, create a custom connector, paste the link and choose No authentication. On some ChatGPT plans it can only read, not change tasks.' },
+  { id: 'gemini', label: 'Gemini', steps: 'In Gemini CLI on your computer, run this command, with your link at the end:' },
+  { id: 'other', label: 'Other', steps: 'Cursor, VS Code and other apps that support MCP: add a remote MCP server of type HTTP and paste the link.' },
+] as const
+
+function AIConnector() {
   const { toast } = useApp()
   const [connected, setConnected] = useState(false)
   const [url, setUrl] = useState('')
+  const [app, setApp] = useState<(typeof AI_APPS)[number]['id']>('claude')
   useEffect(() => { api<{ connected: boolean }>('/api/connector').then((r) => setConnected(r.connected)).catch(() => {}) }, [])
 
   async function make() {
-    if (connected && !confirm('Make a new link? The old link stops working, so you’ll need to update it in Claude.')) return
+    if (connected && !confirm('Make a new link? The old link stops working, so you’ll need to paste the new one in your AI apps.')) return
     try { const r = await api<{ url: string }>('/api/connector', { method: 'POST' }); setUrl(r.url); setConnected(true) } catch (e) { toast((e as Error).message) }
   }
   async function copy() {
     try { await navigator.clipboard.writeText(url); toast('Link copied') } catch { toast('Press and hold the link to copy it') }
   }
   async function revoke() {
-    if (!confirm('Disconnect Claude? The link stops working right away.')) return
+    if (!confirm('Disconnect all AI apps? The link stops working right away.')) return
     try { await api('/api/connector', { method: 'DELETE' }); setConnected(false); setUrl(''); toast('Disconnected') } catch (e) { toast((e as Error).message) }
   }
+  const chosen = AI_APPS.find((a) => a.id === app) || AI_APPS[0]
 
   return (
     <section className="section" style={{ gap: 6 }}>
-      <h3 className="group-header">Claude</h3>
+      <h3 className="group-header">AI connector</h3>
       <div className="list icons">
         <div className="row">
-          <span className="row-icon" style={{ background: '#D97757' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="#fff" aria-hidden="true"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2Z" /></svg></span>
-          <span className="grow">Claude connector</span>
+          <span className="row-icon" style={{ background: '#5856D6' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0V7ZM12 17v5" /></svg></span>
+          <span className="grow">AI connector</span>
           <span className="value">{connected ? 'Link made' : 'Off'}</span>
         </div>
         {url && (
@@ -225,13 +234,27 @@ function ClaudeConnector() {
           </button>
         )}
         <button className="row link" onClick={make}>{connected ? 'Make a New Link' : 'Make a Connector Link'}</button>
-        {connected && <button className="row danger" onClick={revoke}>Disconnect Claude</button>}
+        {connected && <button className="row danger" onClick={revoke}>Disconnect All AI Apps</button>}
       </div>
       <p className="footnote">
-        {url
-          ? 'Copy this link now; it’s shown only once. In Claude, open Settings, then Connectors, tap Add custom connector, and paste it. Claude can then read and edit your projects as you, and asks before each change. Keep the link private.'
-          : 'Lets Claude read your projects and plan or edit tasks for you, from the Claude app.'}
+        {url ? 'Copy this link now; it’s shown only once. Keep it private: whoever has it can read and change your projects as you. '
+          : 'Lets an AI app like Claude, ChatGPT or Gemini read your projects and plan or edit tasks for you. '}
+        Most apps ask before each change.
       </p>
+      <div className="seg" role="tablist" aria-label="Which AI app" style={{ margin: '6px 0 0' }}>
+        {AI_APPS.map((a) => (
+          <button key={a.id} type="button" role="tab" aria-selected={app === a.id} className={app === a.id ? 'on' : ''} onClick={() => setApp(a.id)}>{a.label}</button>
+        ))}
+      </div>
+      <div className="footnote" role="tabpanel" aria-label={`Set up ${chosen.label}`}>
+        {chosen.steps}
+        {chosen.id === 'gemini' && (
+          <code style={{ display: 'block', marginTop: 6, padding: '8px 10px', borderRadius: 8, background: 'var(--fill)', color: 'var(--label)',
+            fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12, wordBreak: 'break-all', userSelect: 'all' }}>
+            gemini mcp add --transport http khotta {url || 'YOUR-LINK'}
+          </code>
+        )}
+      </div>
     </section>
   )
 }

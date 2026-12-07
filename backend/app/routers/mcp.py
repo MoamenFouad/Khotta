@@ -1,9 +1,10 @@
-"""Khotta as a Claude connector (Model Context Protocol, Streamable HTTP, stateless JSON).
+"""Khotta as an AI connector (Model Context Protocol, Streamable HTTP, stateless JSON).
 
-Each person gets a private URL, https://<host>/mcp/<token>, made in Settings. Adding it in
-Claude (Settings → Connectors → Add custom connector) lets Claude read the team's projects
-and change them as that person, with the same permissions as in the app. Claude asks before
-each change, so changes here run directly instead of becoming approval cards.
+Each person gets a private URL, https://<host>/mcp/<token>, made in Settings. Any MCP client can use
+it: Claude (Settings → Connectors → Add custom connector), ChatGPT (custom MCP connector, no
+authentication), Gemini CLI, Cursor, VS Code. The AI reads the team's projects and changes them as
+that person, with the same permissions as in the app. Write tools are marked as such, so clients
+ask before each change, and changes here run directly instead of becoming approval cards.
 """
 
 import hashlib
