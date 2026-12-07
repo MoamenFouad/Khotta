@@ -535,3 +535,5 @@ h1, h2, h3, p { margin: 0; }
 .pchip:active { transform: scale(0.97); }
 .pchip:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
 .picker-note { flex-basis: 100%; margin: 2px 0 0; font-size: 13px; color: var(--label2); }
+
+.soon-badge { font-size: 13px; font-weight: 600; color: var(--tint); background: var(--fill); padding: 3px 10px; border-radius: 10px; white-space: nowrap; }

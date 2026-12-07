@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     # Scheduler
     cron_secret: str = "change-me-too"
     run_scheduler: bool = False  # in-process loop, useful locally or on an always-on host
+    roasts_enabled: bool = False  # roasts are paused ("coming soon"); set ROASTS_ENABLED=true to bring them back
     default_timezone: str = "Africa/Cairo"
 
     # Where the built frontend lives

@@ -6,6 +6,7 @@ os.environ["DATABASE_URL"] = "sqlite:///./test_khotta.db"
 os.environ["INVITE_CODE"] = "team-code"
 os.environ["CRON_SECRET"] = "cron"
 os.environ["AI_API_KEY"] = "test"
+os.environ["ROASTS_ENABLED"] = "true"  # roasts are paused in production; test them anyway
 
 if os.path.exists("test_khotta.db"):
     os.remove("test_khotta.db")
@@ -818,3 +819,19 @@ def test_regular_reminders_follow_the_settings(c, team):
     # Send one now from Settings
     r = c.post("/api/reminders/preview", headers=H_sa).json()
     assert r["sent"] is True and "Write the report" in r["body"]
+
+
+def test_roasts_can_be_paused(c, team, monkeypatch):
+    from app.config import get_settings
+    from app.db import SessionLocal
+    from app.scheduler import run_tick
+    monkeypatch.setattr(get_settings(), "roasts_enabled", False)
+    mo, ya = team["Mo"], team["Yassin"]
+    c.patch("/api/auth/me", headers=H(ya["token"]), json={"roast_ok": True})
+    me = c.get("/api/auth/me", headers=H(mo["token"])).json()
+    assert me["roasts_available"] is False
+    assert c.post(f"/api/team/{ya['id']}/roast", headers=H(mo["token"])).status_code == 403
+    people = c.get("/api/team", headers=H(mo["token"])).json()["people"]
+    assert not any(p["roast_ok"] for p in people)
+    with SessionLocal() as db:
+        assert run_tick(db)["roasts"] == 0

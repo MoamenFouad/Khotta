@@ -43,6 +43,7 @@ class SettingsIn(BaseModel):
 def me_out(u: User) -> dict:
     return {**user_out(u), "timezone": u.timezone, "brief_hour": u.brief_hour, "ai_auto_approve": u.ai_auto_approve,
             "ai_language": u.ai_language or "en", "roast_ok": bool(u.roast_ok), "roast_level": u.roast_level or "spicy",
+            "roasts_available": get_settings().roasts_enabled,
             "remind_every": u.remind_every if u.remind_every is not None else 4,
             "quiet_start": u.quiet_start if u.quiet_start is not None else 23,
             "quiet_end": u.quiet_end if u.quiet_end is not None else 9}

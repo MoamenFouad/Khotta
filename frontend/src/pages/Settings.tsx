@@ -102,6 +102,17 @@ export default function Settings() {
 
       <section className="section" style={{ gap: 6 }}>
         <h3 className="group-header">Roasts 🔥</h3>
+        {!me.roasts_available ? (
+          <>
+            <div className="list">
+              <div className="row" aria-disabled="true">
+                <span className="grow" style={{ color: 'var(--label2)' }}>Roast me when I slack</span>
+                <span className="soon-badge">Coming soon</span>
+              </div>
+            </div>
+            <p className="footnote">Soon Khotta will send you a playful roast in Franko when you go quiet with tasks due, and teammates will be able to roast you too. You choose whether to turn it on.</p>
+          </>
+        ) : (<>
         <div className="list">
           <label className="row">
             <span className="grow">Roast me when I slack</span>
@@ -121,6 +132,7 @@ export default function Settings() {
           )}
         </div>
         <p className="footnote">When it's on, Khotta sends you a roast in Franko if you go quiet for 2 days with tasks due (1 day if one is overdue), at most once a day and never at night. Teammates can also tap 🔥 next to your name on the Team page. Roasts are about your tasks only.</p>
+        </>)}
       </section>
 
       <section className="section" style={{ gap: 6 }}>

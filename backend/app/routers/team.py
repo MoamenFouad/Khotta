@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import roast
 from ..auth import current_user
+from ..config import get_settings
 from ..db import get_db
 from ..models import Activity, Project, ProjectMember, Task, User, Workspace, WorkspaceMember, utcnow
 from ..services import (ServiceError, assigned_to, iso, share_hours, task_out, user_out, user_projects,
@@ -39,7 +40,7 @@ def team(user: User = Depends(current_user), db: Session = Depends(get_db)):
             "overdue": sum(1 for t in mine if t.due_at and t.due_at < now),
             "due_this_week": sum(1 for t in mine if t.due_at and now <= t.due_at <= week),
             "hours": round(sum(share_hours(t, 0) for t in mine), 1),
-            "roast_ok": bool(u.roast_ok),
+            "roast_ok": bool(u.roast_ok) and get_settings().roasts_enabled,
             "last_active": iso(roast.last_active(db, u.id)),
         })
     unassigned = sum(1 for t in open_tasks if not t.assignee_ids)
@@ -169,6 +170,8 @@ def my_tasks(user: User = Depends(current_user), db: Session = Depends(get_db)):
 @router.post("/{user_id}/roast")
 def roast_someone(user_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Send a teammate a roast about the task they're ignoring. Only works if they opted in."""
+    if not get_settings().roasts_enabled:
+        raise HTTPException(403, "Roasts are coming soon")
     wid = workspace_id_for(db, user)
     target = db.get(User, user_id)
     if not target or target.id not in {u.id for u in workspace_users(db, wid)}:

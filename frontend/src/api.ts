@@ -11,6 +11,7 @@ export interface Me {
   ai_language: 'en' | 'ar'
   roast_ok: boolean
   roast_level: 'mild' | 'spicy'
+  roasts_available: boolean  // false while roasts are paused
   remind_every: number   // hours between reminders, 0 = off
   quiet_start: number    // local hour
   quiet_end: number

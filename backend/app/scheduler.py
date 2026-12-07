@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .config import get_settings
 from .db import SessionLocal
 from .models import Notification, Project, ProjectMember, ReminderLog, Task, User, utcnow
 from . import roast
@@ -212,7 +213,7 @@ def run_tick(db: Session, now: datetime | None = None) -> dict:
         "project_deadlines": project_deadlines(db, now),
         "briefs": morning_briefs(db, now),
         "nudges": nudges(db, now),
-        "roasts": roast.auto_roasts(db, now),
+        "roasts": roast.auto_roasts(db, now) if get_settings().roasts_enabled else 0,
     }
     db.commit()
     return result
