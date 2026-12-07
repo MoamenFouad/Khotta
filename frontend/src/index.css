@@ -425,7 +425,9 @@ h1, h2, h3, p { margin: 0; }
 .crit-chain .chip.late { background: #FFEBEB; color: var(--red-text); }
 
 /* Board (kanban) */
-.board { display: flex; gap: 12px; overflow-x: auto; margin: 0 -16px; padding: 0 16px 6px; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.board { display: flex; gap: 12px; overflow-x: auto; margin: 0 -16px; padding: 0 16px 6px; scroll-snap-type: x mandatory;
+  scroll-padding-inline: 16px; scrollbar-width: none; }
+.board::after { content: ''; flex: 0 0 4px; } /* Safari ignores end padding in scrolling flex rows */
 .board::-webkit-scrollbar { display: none; }
 .board .col { flex: none; width: 78%; max-width: 300px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 8px; }
 .board .col-head { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; padding: 0 4px; }

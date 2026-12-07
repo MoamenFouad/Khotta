@@ -62,7 +62,7 @@ export default function ProjectBoard() {
     if (view !== 'board' || !el) return
     const first = STATUSES.findIndex((s) => byStage[s].length > 0)
     const col = el.children[Math.max(0, first)] as HTMLElement | undefined
-    if (col) el.scrollLeft = col.offsetLeft - 16
+    if (col) el.scrollLeft += col.getBoundingClientRect().left - el.getBoundingClientRect().left - 16
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, hasData])
   const current: Status = stage || (['in_progress', 'todo', 'review', 'backlog', 'done'] as Status[]).find((s) => byStage[s].length) || 'todo'
