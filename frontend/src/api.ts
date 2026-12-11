@@ -51,6 +51,7 @@ export interface Project {
   members: { user_id: number; role: string }[]
   task_count: number
   done_count: number
+  late_count: number        // open tasks past their due time
   photo_url: string | null  // 1200x600 cover for the project page
   thumb_url: string | null  // square, for lists
 }

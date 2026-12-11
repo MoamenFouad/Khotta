@@ -1113,3 +1113,16 @@ def test_project_photo_any_member_cover_and_thumb(c, team):
     with SessionLocal() as db:
         assert db.query(Photo).filter(Photo.owner_id == pid, Photo.kind.in_(("project", "project_thumb"))).count() == 0
     assert c.get(body["photo_url"]).status_code == 404
+
+
+def test_project_list_counts_late_tasks(c, team):
+    mo = team["Mo"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Late counter"}).json()["id"]
+    past = (datetime.utcnow() - timedelta(hours=3)).isoformat()
+    future = (datetime.utcnow() + timedelta(days=2)).isoformat()
+    c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]), json={"title": "Late one", "due_at": past})
+    c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]), json={"title": "Fine one", "due_at": future})
+    done = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]), json={"title": "Late but done", "due_at": past}).json()
+    c.patch(f"/api/tasks/{done['id']}", headers=H(mo["token"]), json={"status": "done"})
+    p = {x["id"]: x for x in c.get("/api/projects", headers=H(mo["token"])).json()}[pid]
+    assert p["late_count"] == 1 and p["task_count"] == 3 and p["done_count"] == 1

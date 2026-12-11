@@ -1,41 +1,60 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, type ActivityItem, type Project, type Summary, type Task } from '../api'
-import { Avatar, Empty, I, Spinner, TaskRow, isDoneFor } from '../components'
+import { api, type ActivityItem, type Project, type Task } from '../api'
+import { Avatar, Empty, I, Spinner, TaskRow, assigneesOf, isDoneFor } from '../components'
 import { enablePush, pushPermission } from '../push'
 import { useApp } from '../store'
-import { countdown, describeActivity, dueState, isIOS, isStandalone, sameLocalDay, shortAgo, PRIORITY_LABEL } from '../util'
+import { describeActivity, dueState, isIOS, isStandalone, timeLabel } from '../util'
 
-const DAY = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const ONLINE_MS = 5 * 60 * 1000
 
-function weekDays() {
-  const now = new Date()
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 1) % 7)) // Saturday
-  return Array.from({ length: 7 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))
+function dayDiff(d: Date) {
+  const a = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const n = new Date(); const b = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime()
+  return Math.round((a - b) / 86400000)
+}
+
+/** "Due tonight, 10:59 PM", "Due tomorrow, 2 PM", "Due Mon 14 Dec, 2 PM", "Overdue since 3 PM" */
+function dueHeadline(iso: string) {
+  const d = new Date(iso)
+  const t = timeLabel(d)
+  if (d < new Date()) return dayDiff(d) === 0 ? `Overdue since ${t}` : `Overdue since ${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`
+  const k = dayDiff(d)
+  if (k === 0) return d.getHours() >= 17 ? `Due tonight, ${t}` : `Due today, ${t}`
+  if (k === 1) return `Due tomorrow, ${t}`
+  return `Due ${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}, ${t}`
+}
+
+/** Big countdown: "7:59" with ":12" quieter, or "2d 4h" with " 10m" quieter. */
+function Countdown({ iso }: { iso: string }) {
+  let s = Math.max(0, Math.floor((new Date(iso).getTime() - Date.now()) / 1000))
+  const d = Math.floor(s / 86400); s -= d * 86400
+  const h = Math.floor(s / 3600); s -= h * 3600
+  const m = Math.floor(s / 60); s -= m * 60
+  const p = (n: number) => String(n).padStart(2, '0')
+  return d > 0
+    ? <p className="hero-clock" aria-label={`${d} days ${h} hours left`}>{d}d {h}h<span> {p(m)}m</span></p>
+    : <p className="hero-clock" aria-label={`${h} hours ${m} minutes left`}>{h}:{p(m)}<span>:{p(s)}</span></p>
 }
 
 export default function Today() {
-  const { me, toast, unread, refreshTeam } = useApp()
+  const { me, team, people, toast, unread, refreshTeam } = useApp()
   const nav = useNavigate()
   const [tasks, setTasks] = useState<Task[] | null>(null)
   const [projects, setProjects] = useState<Record<number, Project>>({})
-  const [summary, setSummary] = useState<Summary | null>(null)
   const [feed, setFeed] = useState<ActivityItem[]>([])
   const [perm, setPerm] = useState(pushPermission())
-  const [tips, setTips] = useState<string | null>(null)
-  const [tipsBusy, setTipsBusy] = useState(false)
-  const [picked, setPicked] = useState<Date | null>(null)
   const [, tick] = useState(0)
 
   const load = useCallback(async () => {
     try {
-      const [t, p, s, f] = await Promise.all([
-        api<Task[]>('/api/team/my-tasks'), api<Project[]>('/api/projects'),
-        api<Summary>('/api/team/summary'), api<ActivityItem[]>('/api/team/activity'),
+      const [t, p, f] = await Promise.all([
+        api<Task[]>('/api/team/my-tasks'), api<Project[]>('/api/projects'), api<ActivityItem[]>('/api/team/activity'),
       ])
       setTasks(t)
       setProjects(Object.fromEntries(p.map((x) => [x.id, x])))
-      setSummary(s)
       setFeed(f)
     } catch (e) { toast((e as Error).message) }
   }, [toast])
@@ -43,13 +62,10 @@ export default function Today() {
   useEffect(() => { load() }, [load])
   useEffect(() => { const id = window.setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id) }, [])
 
-  const days = useMemo(weekDays, [])
-  const today = new Date()
-
   async function setStatus(t: Task, status: Task['status']) {
     try {
       await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { status } })
-      if (status === 'done') toast(`Done: ${t.title}`)
+      if (status === 'done') toast(assigneesOf(t).length > 1 ? 'Your part is done' : `Done: ${t.title}`)
       load(); refreshTeam()
     } catch (e) { toast((e as Error).message) }
   }
@@ -59,180 +75,130 @@ export default function Today() {
     setPerm(pushPermission())
   }
 
-  async function getTips() {
-    setTipsBusy(true)
-    try { setTips((await api<{ text: string }>('/api/ai/suggestions')).text) } catch (e) { toast((e as Error).message) }
-    setTipsBusy(false)
-  }
-
   const open = (t: Task) => nav(`/projects/${t.project_id}?task=${t.id}`)
-  const pname = (t: Task) => projects[t.project_id]?.name
-  const row = (t: Task) => (
-    <TaskRow key={t.id} task={t} onOpen={() => open(t)} onToggle={() => setStatus(t, isDoneFor(t, me?.id) ? 'todo' : 'done')} projectName={pname(t)} />
-  )
+  const today = new Date()
+  const others = (team?.people || []).filter((p) => p.id !== me?.id)
+  const online = (id: number) => { const p = people[id] as { last_active?: string | null } | undefined; return !!p?.last_active && Date.now() - new Date(p.last_active).getTime() < ONLINE_MS }
 
-  const groups: { key: string; title: string; red?: boolean; items: Task[] }[] = []
-  if (tasks && !picked) {
-    const late = tasks.filter((t) => dueState(t.due_at) === 'overdue')
-    const now = tasks.filter((t) => dueState(t.due_at) === 'today')
-    const soon = tasks.filter((t) => ['soon', 'later'].includes(dueState(t.due_at)))
-    const none = tasks.filter((t) => !t.due_at)
-    if (late.length) groups.push({ key: 'late', title: 'Overdue', red: true, items: late })
-    if (now.length) groups.push({ key: 'today', title: 'Today', items: now })
-    if (soon.length) groups.push({ key: 'soon', title: 'Coming Up', items: soon })
-    if (none.length) groups.push({ key: 'none', title: 'No Due Date', items: none })
+  const hero = tasks?.find((t) => t.due_at && dueState(t.due_at) !== 'overdue') || tasks?.find((t) => t.due_at)
+  const rest = (tasks || []).filter((t) => t.id !== hero?.id)
+  const groups: { key: string; title: string; items: Task[] }[] = []
+  const late = rest.filter((t) => dueState(t.due_at) === 'overdue')
+  const now = rest.filter((t) => dueState(t.due_at) === 'today')
+  const soon = rest.filter((t) => ['soon', 'later'].includes(dueState(t.due_at)))
+  const none = rest.filter((t) => !t.due_at)
+  if (late.length) groups.push({ key: 'late', title: 'Overdue', items: late })
+  if (now.length) groups.push({ key: 'today', title: 'Also today', items: now })
+  if (soon.length) groups.push({ key: 'soon', title: 'Coming up', items: soon })
+  if (none.length) groups.push({ key: 'none', title: 'No due date', items: none })
+
+  // Short lines like the design: "Amr finished his part", task and time underneath.
+  const happeningTitle = (a: ActivityItem) => {
+    const who = a.user_name.split(' ')[0]
+    if (a.action === 'part_done') return `${who} finished their part`
+    if (a.action === 'task_moved' && a.detail.endsWith('done')) return `${who} finished a task`
+    if (a.action === 'task_moved' && a.detail.endsWith('in_progress')) return `${who} started working`
+    if (a.action === 'task_commented') return `${who} left a comment`
+    if (a.action === 'task_created') return `${who} added a task`
+    return describeActivity(a, me?.id)
   }
-  const dayTasks = picked && tasks ? tasks.filter((t) => sameLocalDay(t.due_at, picked)) : []
-
-  const upNext = tasks?.find((t) => t.due_at && new Date(t.due_at) > new Date()) || tasks?.find((t) => t.due_at)
-  const greeting = today.getHours() < 12 ? 'Good morning' : today.getHours() < 18 ? 'Good afternoon' : 'Good evening'
-  const my = summary?.my
-  const team = summary?.team
+  const happening = feed.filter((a) => a.user_id && a.user_id !== me?.id && Date.now() - new Date(a.created_at).getTime() < 24 * 3600 * 1000).slice(0, 2)
 
   return (
-    <main className="page">
-      <div className="topbar">
-        <div className="right">
-          <Link to="/inbox" className="round-btn plain" aria-label={unread ? `Notifications, ${unread} new` : 'Notifications'}>
-            <I.bell />{unread > 0 && <span className="dot-badge" />}
-          </Link>
-          <Link to="/settings" aria-label="Your settings"><Avatar id={me?.id} name={me?.name} size={44} /></Link>
-        </div>
+    <main className="page today">
+      <div className="top-actions" style={{ justifyContent: 'flex-end' }}>
+        <Link to="/inbox" className="round-btn" aria-label={unread ? `Notifications, ${unread} new` : 'Notifications'}>
+          <I.bell />{unread > 0 && <span className="dot-badge" />}
+        </Link>
+        <Link to="/settings" aria-label="Settings" style={{ marginLeft: 6, display: 'flex' }}><Avatar id={me?.id} name={me?.name} size={32} /></Link>
       </div>
 
-      <header>
-        <p className="eyebrow">{today.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-        <h1 className="large-title">{picked ? DAY[picked.getDay()][0] + DAY[picked.getDay()].slice(1).toLowerCase() + ' ' + picked.getDate() : 'Today'}</h1>
-        {!picked && <p className="lede">{greeting}, {me?.name.split(' ')[0]}</p>}
+      <header className="page-head">
+        <div>
+          <h1 className="large-title">Today</h1>
+          <p className="eyebrow" style={{ marginTop: 4 }}>{today.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        </div>
+        {others.length > 0 && (
+          <Link to="/team" className="face-stack" aria-label="Your team">
+            {others.slice(0, 4).map((p) => <span key={p.id} className={online(p.id) ? 'av-on' : undefined}><Avatar id={p.id} name={p.name} size={28} /></span>)}
+          </Link>
+        )}
       </header>
 
-      <div className="week" role="tablist" aria-label="This week">
-        {days.map((d) => {
-          const isToday = sameLocalDay(d.toISOString(), today)
-          const on = picked ? sameLocalDay(d.toISOString(), picked) : isToday
-          const due = tasks?.filter((t) => sameLocalDay(t.due_at, d)) || []
-          const late = due.some((t) => dueState(t.due_at) === 'overdue')
-          return (
-            <button key={d.toISOString()} role="tab" aria-selected={on} className={`${on ? 'on' : ''} ${isToday ? 'today' : ''}`}
-              onClick={() => setPicked(isToday ? null : d)}>
-              <span className="d">{DAY[d.getDay()]}</span><span className="n">{d.getDate()}</span>
-              <span className={`dot ${late ? 'late' : due.length ? 'has' : ''}`} />
-            </button>
-          )
-        })}
-      </div>
-
       {isIOS() && !isStandalone() && (
-        <div className="banner">Open Khotta from your Home Screen so notifications and the mic work: tap Share, then “Add to Home Screen”.</div>
+        <div className="card note">Open Khotta from your Home Screen so notifications and the mic work: tap Share, then “Add to Home Screen”.</div>
       )}
       {perm === 'default' && (isStandalone() || !isIOS()) && (
-        <div className="banner">
+        <div className="card note">
           <span>Turn on notifications to hear when you get a task or a deadline gets close.</span>
-          <button className="btn primary small" style={{ alignSelf: 'flex-start' }} onClick={turnOnPush}>Turn On Notifications</button>
+          <button className="btn primary small" style={{ alignSelf: 'flex-start' }} onClick={turnOnPush}>Turn on notifications</button>
         </div>
       )}
 
-      {picked ? (
+      {happening.length > 0 && (
         <section className="section">
-          <div className="list">
-            {dayTasks.length ? dayTasks.map(row) : <p className="empty-row">Nothing due this day.</p>}
+          <p className="lbl">Happening now</p>
+          <div className="list sky">
+            {happening.map((a) => (
+              <button key={a.id} className="row" style={{ minHeight: 56, '--inset': '60px' } as React.CSSProperties}
+                onClick={() => nav(a.task_id ? `/projects/${a.project_id}?task=${a.task_id}` : `/projects/${a.project_id}`)}>
+                <span className={online(a.user_id!) ? 'av-on' : undefined}><Avatar id={a.user_id} name={a.user_name} size={32} /></span>
+                <span className="grow">
+                  <span className="t one-line" dir="auto">{happeningTitle(a)}</span>
+                  <span className="s one-line" dir="auto">{a.task_title || a.project_name}, {timeLabel(new Date(a.created_at))}</span>
+                </span>
+              </button>
+            ))}
           </div>
         </section>
-      ) : (
-        <>
-          {my && team && (
-            <div className="card rings">
-              <div className="ring-wrap">
-                <svg viewBox="0 0 100 100" width="92" height="92" aria-hidden="true">
-                  <circle cx="50" cy="50" r="42" fill="none" style={{ stroke: 'var(--track)' }} strokeWidth="12" />
-                  {my.done_today > 0 && <circle cx="50" cy="50" r="42" fill="none" style={{ stroke: 'var(--green)' }} strokeWidth="12" strokeLinecap="round"
-                    strokeDasharray={`${264 * Math.min(1, my.done_today / Math.max(1, my.planned_today))} 264`} />}
-                  <circle cx="50" cy="50" r="27" fill="none" style={{ stroke: 'var(--track)' }} strokeWidth="10" />
-                  {team.due_week_done > 0 && <circle cx="50" cy="50" r="27" fill="none" style={{ stroke: 'var(--link)' }} strokeWidth="10" strokeLinecap="round"
-                    strokeDasharray={`${170 * Math.min(1, team.due_week_done / Math.max(1, team.due_week_total))} 170`} />}
-                </svg>
-                <span className="mid">{my.done_today}/{my.planned_today}</span>
-              </div>
-              <div className="ring-stats">
-                <div><p className="k">Done today</p><p className="v" style={{ color: 'var(--green-text)' }}>{my.done_today} of {my.planned_today}</p></div>
-                <div><p className="k">Team this week</p><p className="v" style={{ color: 'var(--link)' }}>{team.due_week_done} of {team.due_week_total}</p></div>
-              </div>
-              <div className="streak">
-                <span className="s"><I.flame />{my.streak ? `${my.streak} ${my.streak === 1 ? 'day' : 'days'}` : 'None yet'}</span>
-                <span className="t">on-time<br />streak</span>
-              </div>
-            </div>
-          )}
-
-          {upNext && (
-            <section className="section">
-              <h2 className="section-title">Up Next</h2>
-              <div className="upnext">
-                <svg className="rings-bg" viewBox="0 0 200 200" width="200" height="200" aria-hidden="true"><circle cx="100" cy="100" r="90" fill="none" stroke="#fff" strokeWidth="2" /><circle cx="100" cy="100" r="60" fill="none" stroke="#fff" strokeWidth="2" /><circle cx="100" cy="100" r="30" fill="none" stroke="#fff" strokeWidth="2" /></svg>
-                <div className="chips">
-                  {pname(upNext) && <span className="p">{pname(upNext)}</span>}
-                  {(upNext.priority === 'high' || upNext.priority === 'urgent') && <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><I.flag size={14} color="#FFB340" />{PRIORITY_LABEL[upNext.priority]}</span>}
-                </div>
-                <div>
-                  <h3 dir="auto">{upNext.title}</h3>
-                  {upNext.description && <p className="desc" dir="auto">{upNext.description.slice(0, 120)}</p>}
-                </div>
-                <div className="due">
-                  <div>
-                    <p className="k">{dueState(upNext.due_at) === 'overdue' ? 'Overdue since' : 'Due in'}</p>
-                    <p className="clock">{dueState(upNext.due_at) === 'overdue' ? new Date(upNext.due_at!).toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit' }) : countdown(upNext.due_at)}</p>
-                  </div>
-                  {upNext.estimate_hours ? <span className="k">About {upNext.estimate_hours} h of work</span> : null}
-                </div>
-                <div className="actions">
-                  {upNext.status === 'in_progress'
-                    ? <button className="btn white" onClick={() => setStatus(upNext, 'done')}><I.check size={16} />Mark Done</button>
-                    : <button className="btn white" onClick={() => setStatus(upNext, 'in_progress')}><I.play />Start</button>}
-                  <button className="btn glass" onClick={() => open(upNext)}>Open</button>
-                </div>
-              </div>
-            </section>
-          )}
-
-          <div className="card">
-            <div className="suggest-head">
-              <span className="row-icon" style={{ width: 26, height: 26, background: 'var(--hero)', color: '#FFFDF8' }}><I.sparkle size={15} /></span>
-              Ask Khotta
-            </div>
-            {tips ? <p className="suggest-text" dir="auto">{tips}</p> : <p className="suggest-text">Not sure where to start? Get three suggestions based on everyone’s load and deadlines.</p>}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn primary small" onClick={getTips} disabled={tipsBusy}>{tipsBusy ? 'Thinking…' : tips ? 'Ask Again' : 'What Should I Focus On?'}</button>
-              {tips && <button className="btn small" onClick={() => setTips(null)}>Got It</button>}
-            </div>
-          </div>
-
-          {!tasks && <Spinner />}
-          {tasks && tasks.length === 0 && (
-            <Empty title="Nothing on your plate">Tap the mic and talk through what’s coming up, or open a project and add a task.</Empty>
-          )}
-          {groups.map((g) => (
-            <section key={g.key} className="section">
-              <h2 className={`section-title ${g.red ? 'red' : ''}`}>{g.title}</h2>
-              <div className="list">{g.items.map(row)}</div>
-            </section>
-          ))}
-
-          {feed.length > 0 && (
-            <section className="section">
-              <h2 className="section-title">Team Activity</h2>
-              <div className="list">
-                {feed.slice(0, 4).map((a) => (
-                  <div key={a.id} className="feed-row">
-                    <Avatar id={a.user_id} name={a.user_name} size={32} />
-                    <span style={{ flex: 1 }} dir="auto">{describeActivity(a, me?.id)}</span>
-                    <span className="when">{shortAgo(a.created_at)}</span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-        </>
       )}
+
+      {!tasks && <Spinner />}
+      {tasks && tasks.length === 0 && (
+        <Empty title="Nothing on your plate">Tap the mic and talk through what’s coming up, or open a project and add a task.</Empty>
+      )}
+
+      {hero && hero.due_at && (
+        <section className="hero-card">
+          <div className="hero-top">
+            <span>{dueHeadline(hero.due_at)}</span>
+            {projects[hero.project_id] && (
+              <span className="hero-proj"><span className="pdot">{projects[hero.project_id].name.trim()[0]?.toUpperCase()}</span>{projects[hero.project_id].name}</span>
+            )}
+          </div>
+          <button className="hero-title" onClick={() => open(hero)} dir="auto">{hero.title}</button>
+          {dueState(hero.due_at) === 'overdue' ? <p className="hero-clock late-clock">Late</p> : <Countdown iso={hero.due_at} />}
+          <div className="hero-people">
+            {[...assigneesOf(hero)].sort((a, b) => Number(!!hero.parts?.find((x) => x.user_id === b)?.done_at) - Number(!!hero.parts?.find((x) => x.user_id === a)?.done_at)).slice(0, 4).map((id) => {
+              const part = hero.parts?.find((x) => x.user_id === id)
+              const done = assigneesOf(hero).length > 1 ? !!part?.done_at : isDoneFor(hero, id)
+              const name = id === me?.id ? 'You' : (people[id]?.name || 'Someone').split(' ')[0]
+              return (
+                <div key={id} className={`hp ${done ? 'done' : ''}`}>
+                  <span className="ring"><Avatar id={id} name={people[id]?.name || name} size={36} />{done && <span className="tick"><I.check size={10} color="#fff" /></span>}</span>
+                  <span className="n">{name}</span>
+                  <span className="w">{done && part?.done_at ? timeLabel(new Date(part.done_at)) : done ? 'Done' : hero.status === 'in_progress' ? 'On it' : 'Not yet'}</span>
+                </div>
+              )
+            })}
+          </div>
+          <button className="btn white" style={{ width: '100%' }} onClick={() => setStatus(hero, 'done')}>
+            {assigneesOf(hero).length > 1 ? 'Mark my part done' : 'Mark done'}
+          </button>
+        </section>
+      )}
+
+      {groups.map((g) => (
+        <section key={g.key} className="section">
+          <p className={`lbl ${g.key === 'late' ? 'late' : ''}`}>{g.title}</p>
+          <div className="list">
+            {g.items.map((t) => (
+              <TaskRow key={t.id} task={t} onOpen={() => open(t)} onToggle={() => setStatus(t, isDoneFor(t, me?.id) ? 'todo' : 'done')}
+                projectName={projects[t.project_id]?.name} />
+            ))}
+          </div>
+        </section>
+      ))}
     </main>
   )
 }

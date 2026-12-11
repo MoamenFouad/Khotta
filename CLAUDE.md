@@ -95,6 +95,14 @@ frontend/src/
   for Khotta. Settings and the Inbox open from the top of Today. Chats (`pages/Chats.tsx`) lists
   Khotta pinned, then each project. Write `-webkit-backdrop-filter` before `backdrop-filter`:
   the minifier keeps only the last of the two.
+- **Screens follow the design canvas** ("Khotta UI directions", the NCC2 rows). Shared pieces:
+  cards and lists are 18 px corners with a hairline (`--sep`) instead of a shadow, labels above
+  groups are `.lbl` (13 px, medium), titles 28 px, buttons 48 px tall with 12 px corners, one letter
+  per person. `TaskRow` is circle, title, one short line (who or "2 of 4 done", status, hours,
+  "no slack" for critical-path tasks, "After X" with a lock when waiting) and a compact due time
+  (`rowDue`). Today: Happening now (teammates' activity in the last day), the countdown card for
+  your next task with everyone's part, then the rest. The project page reads the timeline for its
+  "On track, finishes Wed, 1 day early" card. Projects rows use `late_count` from the API.
 
 - **Assistant.** Every change it proposes becomes a pending action the user approves, unless
   "Apply changes right away" is on. Read tools (like reading a GitHub repo) run immediately.

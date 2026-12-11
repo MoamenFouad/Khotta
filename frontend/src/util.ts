@@ -43,6 +43,17 @@ export function dueLabel(iso: string | null): string {
   return `${MONTHS[d.getMonth()]} ${d.getDate()}` + t
 }
 
+/** Compact, for the right edge of a task row: "4 PM" today, "Sat 4 PM" this week, "14 Dec" later. */
+export function rowDue(iso: string | null): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const days = Math.round((startOfDay(d).getTime() - startOfDay(new Date()).getTime()) / 86400000)
+  if (days === 0) return timeLabel(d)
+  if (days === -1) return 'Yesterday'
+  if (days > 0 && days < 7) return `${DAYS[d.getDay()]} ${timeLabel(d)}`
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}`
+}
+
 export type DueState = 'none' | 'overdue' | 'today' | 'soon' | 'later'
 
 export function dueState(iso: string | null, done = false): DueState {
@@ -74,7 +85,7 @@ export function fromLocalInput(v: string): string | null {
 }
 
 export function initials(name: string) {
-  return name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
+  return (name.trim()[0] || '?').toUpperCase()  // one letter, like the design
 }
 
 export function ago(iso: string) {
@@ -132,6 +143,11 @@ export function describeActivity(a: { action: string; detail: string; user_id: n
       return to === 'done' ? `${who} finished ${t}` : `${who} moved ${t} to ${STATUS_LABEL[to] || to}`
     }
     case 'task_assigned': return `${who} reassigned ${t}`
+    case 'part_done': return who === 'You' ? `You finished your part of ${t}` : `${who} finished their part of ${t}`
+    case 'part_reopened': return `${who} reopened their part of ${t}`
+    case 'task_closed_for_all': return `${who} closed ${t} for everyone`
+    case 'task_commented': return `${who} commented on ${t}`
+    case 'step_done': return `${who} ticked a step in ${t}`
     case 'task_deleted': return `${who} deleted “${a.detail}”`
     case 'project_created': return `${who} created ${a.project_name}`
     case 'project_updated': return `${who} edited ${a.project_name}`

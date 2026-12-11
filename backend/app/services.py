@@ -174,7 +174,9 @@ def task_out(db: Session, t: Task) -> dict:
 
 
 def project_out(db: Session, p: Project, user: User) -> dict:
-    tasks = db.scalars(select(Task.status).where(Task.project_id == p.id)).all()
+    rows = db.execute(select(Task.status, Task.due_at).where(Task.project_id == p.id)).all()
+    tasks = [r[0] for r in rows]
+    now = utcnow()
     return {
         "id": p.id,
         "name": p.name,
@@ -187,6 +189,7 @@ def project_out(db: Session, p: Project, user: User) -> dict:
         "members": [{"user_id": m.user_id, "role": m.role} for m in p.members],
         "task_count": len(tasks),
         "done_count": sum(1 for s in tasks if s == "done"),
+        "late_count": sum(1 for s, due in rows if s != "done" and due is not None and due < now),
         "photo_url": photos.url("project", p.id, p.photo_version),
         "thumb_url": photos.url("project_thumb", p.id, p.photo_version),
     }

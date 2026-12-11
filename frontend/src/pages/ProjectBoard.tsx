@@ -1,17 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, type ProjectDetail, type Status, type Task } from '../api'
+import { api, type ProjectDetail, type Status, type Task, type Timeline as TimelineData } from '../api'
 import { Avatar, AvatarStack, I, ProjectIcon, Sheet, SheetNav, Spinner, TaskRow, assigneesOf, isDoneFor, uploadPhoto, viewStatus } from '../components'
 import { TaskSheet } from '../TaskSheet'
 import { Timeline } from '../Timeline'
 import { useApp } from '../store'
-import { STATUSES, STATUS_COLOR, STATUS_LABEL, daysLeft, dueState, shortDate, fromLocalInput, shortAgo, toLocalInput } from '../util'
+import { STATUSES, STATUS_LABEL, daysLeft, dueLabel, dueState, fromLocalInput, shortAgo, timeLabel, toLocalInput } from '../util'
 
 type View = 'list' | 'board' | 'timeline'
 const VIEW_KEY = 'khotta.projectView'
 const readView = (): View => { try { return (localStorage.getItem(VIEW_KEY) as View) || 'list' } catch { return 'list' } }
 
 interface Act { id: number; user_id: number | null; task_id: number | null; action: string; detail: string; created_at: string }
+
+const RANK: Record<Status, number> = { in_progress: 0, todo: 1, review: 2, backlog: 3, done: 4 }
+const rank = (t: Task) => (t.blocked ? 1.5 : RANK[t.status])
+
+/** "Thu 10 December, 11:59 PM" */
+function longDate(iso: string) {
+  const d = new Date(iso)
+  return `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'long' })}, ${timeLabel(d)}`
+}
+
+/** The status card: "On track / Finishes Wed, 1 day early", from the timeline forecast. */
+function projectHealth(tl: TimelineData | null, overdue: number): { title: string; note: string; bad: boolean } {
+  if (!tl || !tl.forecast_end) return { title: overdue ? `${overdue} late` : 'Progress', note: '', bad: overdue > 0 }
+  const end = new Date(tl.forecast_end)
+  const day = end.toLocaleDateString('en-GB', { weekday: 'short' })
+  if (!tl.deadline) return { title: overdue ? 'Behind' : 'On track', note: `Finishes ${day}`, bad: overdue > 0 }
+  const dl = new Date(tl.deadline)
+  const days = Math.round((new Date(dl.getFullYear(), dl.getMonth(), dl.getDate()).getTime() - new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime()) / 86400000)
+  if (end > dl) return { title: 'Behind', note: `Finishes ${day}, ${Math.max(1, -days)} ${Math.max(1, -days) === 1 ? 'day' : 'days'} late`, bad: true }
+  if (overdue) return { title: 'At risk', note: `${overdue} ${overdue === 1 ? 'task' : 'tasks'} late`, bad: true }
+  return { title: 'On track', note: days > 0 ? `Finishes ${day}, ${days} ${days === 1 ? 'day' : 'days'} early` : `Finishes ${day}, just in time`, bad: false }
+}
 
 export default function ProjectBoard() {
   const { id } = useParams()
@@ -21,7 +43,8 @@ export default function ProjectBoard() {
   const { me, toast, team, people, refreshTeam } = useApp()
   const [data, setData] = useState<ProjectDetail | null>(null)
   const [acts, setActs] = useState<Act[]>([])
-  const [mineOnly, setMineOnly] = useState(false)
+  const [tl, setTl] = useState<TimelineData | null>(null)
+  const mineOnly = false  // "only mine" lives on the Assigned to me page now
   const [stage, setStage] = useState<Status | null>(null)
   const [sheetTask, setSheetTask] = useState<Task | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -35,6 +58,7 @@ export default function ProjectBoard() {
     try {
       const [d, a] = await Promise.all([api<ProjectDetail>(`/api/projects/${pid}`), api<Act[]>(`/api/projects/${pid}/activity`)])
       setData(d); setActs(a); setVersion((v) => v + 1)
+      api<TimelineData>(`/api/projects/${pid}/timeline`).then(setTl).catch(() => setTl(null))
     } catch (e) { toast((e as Error).message); nav('/projects') }
   }, [pid, toast, nav])
   useEffect(() => { load() }, [load])
@@ -71,9 +95,7 @@ export default function ProjectBoard() {
   const { project, members, tasks } = data
   const isAdmin = project.my_role === 'admin'
   const titleOf = (tid: number | null) => tasks.find((t) => t.id === tid)?.title
-  const blocksCount = (t: Task) => tasks.filter((x) => x.depends_on.includes(t.id) && x.status !== 'done').length
   const overdue = tasks.filter((t) => dueState(t.due_at, t.status === 'done') === 'overdue').length
-  const waiting = tasks.filter((t) => t.blocked && t.status !== 'done')
   const left = daysLeft(project.deadline)
   const counts = STATUSES.map((s) => ({ s, n: tasks.filter((t) => t.status === s).length }))
 
@@ -108,59 +130,46 @@ export default function ProjectBoard() {
     return `${who} updated the project`
   }
 
+  const others = members.filter((m) => m.id !== me?.id)
+  const here = others.filter((m) => { const la = (people[m.id] as { last_active?: string | null } | undefined)?.last_active; return !!la && Date.now() - new Date(la).getTime() < 5 * 60 * 1000 })
+  const hereText = here.length === 0 ? `${members.length} ${members.length === 1 ? 'person' : 'people'}`
+    : here.length === 1 ? `${here[0].name.split(' ')[0]} is here` : `${here.slice(0, -1).map((m) => m.name.split(' ')[0]).join(', ')} and ${here[here.length - 1].name.split(' ')[0]} are here`
+  const openTasks = visible.filter((t) => !isDoneFor(t, me?.id)).sort((a, b) => rank(a) - rank(b) || (+new Date(a.due_at || 8.64e15) - +new Date(b.due_at || 8.64e15)))
+  const doneTasks = visible.filter((t) => isDoneFor(t, me?.id))
+  const critical = new Set(tl?.critical_path || [])
+  const waitsFor = (t: Task) => t.depends_on.map(titleOf).filter(Boolean)[0]
+  const health = projectHealth(tl, overdue)
+
   return (
     <main className="page">
-      <div className="topbar">
+      <div className="top-actions">
         <button className="pill-back" onClick={() => nav('/projects')} aria-label="Back to Projects"><I.back /><span>Projects</span></button>
-        <div className="right"><button className="round-btn" onClick={() => setSettingsOpen(true)} aria-label="Project settings"><I.more /></button></div>
+        <button className="round-btn" onClick={() => setSettingsOpen(true)} aria-label="Project settings"><I.more /></button>
       </div>
-
-      {project.photo_url && <div className="cover"><img src={project.photo_url} alt="" /></div>}
 
       <div className="proj-head">
-        <ProjectIcon project={project} size={52} className="ic" />
+        <label className="photo-pick" aria-label={project.thumb_url ? 'Change project photo' : 'Add project photo'}>
+          <ProjectIcon project={project} size={64} className="ic" />
+          <span className="edit" aria-hidden="true"><I.camera size={12} /></span>
+          <input type="file" accept="image/*" className="sr" onChange={async (e) => {
+            const f = e.target.files?.[0]; e.target.value = ''
+            if (!f) return
+            try { await uploadPhoto(`/api/projects/${project.id}/photo`, f); toast('Photo updated'); load() } catch (err) { toast((err as Error).message) }
+          }} />
+        </label>
         <div style={{ minWidth: 0 }}>
           <h1 dir="auto">{project.name}</h1>
-          <p>{isAdmin ? 'You’re the admin' : 'Member'} · {members.length} {members.length === 1 ? 'person' : 'people'}</p>
+          <p>{project.deadline ? `Due ${longDate(project.deadline)}` : 'No deadline'}{left !== null && left < 0 ? ', passed' : ''}</p>
         </div>
       </div>
 
-      <div className="tiles">
-        <div className="tile">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#2F9E64" /><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          <span className="num">{counts[4].n}</span><span className="cap">Done</span>
-        </div>
-        <div className="tile">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#E8912D" /><path d="M12 7v5l3 2" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" /></svg>
-          <span className="num">{counts[2].n}</span><span className="cap">In progress</span>
-        </div>
-        <div className="tile">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#E5484D" /><path d="M12 7v6M12 16.5v.5" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" /></svg>
-          <span className="num">{overdue}</span><span className="cap">Overdue</span>
-        </div>
+      <div className="here-row">
+        <span className="face-stack on-bg">
+          {members.slice(0, 5).map((m) => <span key={m.id} className={here.some((h) => h.id === m.id) ? 'av-on' : undefined}><Avatar id={m.id} name={m.name} size={28} /></span>)}
+        </span>
+        <span className="s grow">{hereText}</span>
+        <button className="round-btn ring" onClick={() => openTask(null)} aria-label="New task"><I.plus size={20} /></button>
       </div>
-
-      <div className="card" style={{ borderRadius: 14 }}>
-        <div className="row-between">
-          <span style={{ fontWeight: 600 }}>{project.deadline ? `Deadline ${shortDate(project.deadline)}` : 'No deadline'}</span>
-          {left !== null && <span style={{ fontSize: 15, fontWeight: 600, color: left <= 3 ? 'var(--red-text)' : 'var(--label2)' }}>
-            {left < 0 ? 'Passed' : left === 0 ? 'Today' : `${left} ${left === 1 ? 'day' : 'days'} left`}</span>}
-        </div>
-        <div className="stack-bar" role="img" aria-label={counts.map((c) => `${c.n} ${STATUS_LABEL[c.s]}`).join(', ')}>
-          {[...counts].reverse().map((c) => c.n > 0 && <span key={c.s} style={{ flex: c.n, background: STATUS_COLOR[c.s] }} />)}
-        </div>
-        <div className="legend">{[...counts].reverse().map((c) => <span key={c.s}><i style={{ background: STATUS_COLOR[c.s] }} />{STATUS_LABEL[c.s]} {c.n}</span>)}</div>
-        <div className="hairline" />
-        <div className="row-between">
-          <span className="avatars">{members.map((m) => <Avatar key={m.id} id={m.id} name={m.name} size={30} />)}</span>
-          <div className="seg" role="radiogroup" aria-label="Show" style={{ width: 130 }}>
-            <button role="radio" aria-checked={!mineOnly} className={!mineOnly ? 'on' : ''} onClick={() => setMineOnly(false)}>All</button>
-            <button role="radio" aria-checked={mineOnly} className={mineOnly ? 'on' : ''} onClick={() => setMineOnly(true)}>Mine</button>
-          </div>
-        </div>
-      </div>
-
-      {project.brief && <Brief text={project.brief} />}
 
       <div className="seg tall view-switch" role="radiogroup" aria-label="View">
         {(['list', 'board', 'timeline'] as View[]).map((v) => (
@@ -170,25 +179,68 @@ export default function ProjectBoard() {
         ))}
       </div>
 
+      {view === 'list' && <>
+        {tasks.length > 0 && (
+          <div className="card status-card">
+            <div className="row-between">
+              <span className="t" style={{ fontWeight: 600 }}>{health.title}</span>
+              {health.note && <span className={`s ${health.bad ? 'late' : ''}`}>{health.note}</span>}
+            </div>
+            <div className="seg-bar" role="img" aria-label={counts.map((c) => `${c.n} ${STATUS_LABEL[c.s]}`).join(', ')}>
+              {(['done', 'in_progress', 'review', 'todo', 'backlog'] as Status[]).map((st) => {
+                const n = tasks.filter((t) => t.status === st).length
+                return n > 0 && <i key={st} className={st} style={{ flex: n }} />
+              })}
+            </div>
+            <div className="s seg-legend">
+              {(['done', 'in_progress', 'review', 'todo', 'backlog'] as Status[]).map((st) => {
+                const n = tasks.filter((t) => t.status === st).length
+                return (n > 0 || st !== 'backlog') && <span key={st}>{STATUS_LABEL[st]} {n}</span>
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="list">
+          {openTasks.map((t) => (
+            <TaskRow key={t.id} task={t} showAssignee waitsFor={waitsFor(t)} noSlack={critical.has(t.id) && !t.blocked}
+              onOpen={() => openTask(t)} onToggle={() => toggle(t)} />
+          ))}
+          {openTasks.length === 0 && <p className="empty-row">{tasks.length ? 'Everything here is done.' : 'No tasks yet. Tap + or ask Khotta to plan it.'}</p>}
+        </div>
+
+        {doneTasks.length > 0 && (
+          <section className="section">
+            <p className="lbl">Done</p>
+            <div className="list">
+              {doneTasks.map((t) => <TaskRow key={t.id} task={t} showAssignee onOpen={() => openTask(t)} onToggle={() => toggle(t)} />)}
+            </div>
+          </section>
+        )}
+      </>}
+
       {view === 'timeline' && <Timeline projectId={pid} projectName={project.name} version={version} mineOnly={mineOnly} onOpen={openById} />}
 
       {view === 'board' && (
         <div className="board" aria-label="Board" ref={boardRef}>
           {STATUSES.map((s, i) => (
             <section key={s} className="col" aria-label={STATUS_LABEL[s]}>
-              <div className="col-head"><i style={{ background: STATUS_COLOR[s] }} />{STATUS_LABEL[s]} <span className="n">{byStage[s].length}</span></div>
+              <div className="col-head">{STATUS_LABEL[s]} <span className="n">{byStage[s].length}</span></div>
               {byStage[s].map((t) => {
                 const state = dueState(t.due_at, t.status === 'done')
+                const ids = assigneesOf(t)
                 return (
                   <div key={t.id} className="card-task">
-                    <button style={{ border: 0, background: 'none', padding: 0, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 8, color: 'inherit' }} onClick={() => openTask(t)}>
+                    <button className="card-open" onClick={() => openTask(t)}>
                       <span className="t" dir="auto">{t.title}</span>
+                      {t.blocked && t.status !== 'done' && waitsFor(t) && <span className="s icon-line"><I.lock size={12} />After {waitsFor(t)}</span>}
+                      {!t.blocked && (t.estimate_hours || critical.has(t.id)) && <span className="s">{[t.estimate_hours ? `${t.estimate_hours} h` : '', critical.has(t.id) ? 'no slack' : ''].filter(Boolean).join(', ')}</span>}
+                      {ids.length > 1 && t.status !== 'done' && (
+                        <span className="parts" aria-label={`${t.done_ids.length} of ${ids.length} done`}>{ids.map((id) => <i key={id} className={t.done_ids.includes(id) ? 'on' : ''} />)}</span>
+                      )}
                       <span className="meta">
-                        <AvatarStack ids={assigneesOf(t)} size={22} doneIds={t.status === 'done' ? [] : t.done_ids} />
-                        {t.due_at && <span className={`tag ${state === 'overdue' ? 'red' : state === 'today' ? 'orange' : ''}`}>{shortDate(t.due_at)}</span>}
-                        {t.blocked && t.status !== 'done' && <span className="tag purple">Waiting</span>}
-                        {t.checklist_total > 0 && <span className="tag">☑ {t.checklist_done}/{t.checklist_total}</span>}
-                        {t.comment_count > 0 && <span className="tag">💬 {t.comment_count}</span>}
+                        <AvatarStack ids={ids} size={22} doneIds={t.status === 'done' ? [] : t.done_ids} />
+                        {t.due_at && <span className={`s ${state === 'overdue' ? 'late' : ''}`}>{dueLabel(t.due_at)}</span>}
                       </span>
                     </button>
                     <div className="move">
@@ -199,62 +251,23 @@ export default function ProjectBoard() {
                 )
               })}
               {byStage[s].length === 0 && <div className="empty-col">Nothing here</div>}
-              {s !== 'done' && <button className="text-btn" style={{ alignSelf: 'flex-start', fontSize: 15 }} onClick={() => { setStage(s); openTask(null) }}>+ New Task</button>}
+              {s !== 'done' && <button className="text-btn" style={{ alignSelf: 'flex-start', fontSize: 13, color: 'var(--label2)' }} onClick={() => { setStage(s); openTask(null) }}>+ New task</button>}
             </section>
           ))}
         </div>
       )}
 
-      {view === 'list' && <>
-        <div className="pills" role="tablist" aria-label="Stage">
-          {STATUSES.map((s) => (
-            <button key={s} role="tab" aria-selected={current === s} className={`pill ${current === s ? 'on' : ''}`} onClick={() => setStage(s)}>
-              {STATUS_LABEL[s]} <span className="c">{byStage[s].length}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="list">
-          {byStage[current].map((t) => (
-            <TaskRow key={t.id} task={t} rich showAssignee blocks={blocksCount(t)} onOpen={() => openTask(t)} onToggle={() => toggle(t)} />
-          ))}
-          {byStage[current].length === 0 && <p className="empty-row">Nothing in {STATUS_LABEL[current]}{mineOnly ? ' for you' : ''}.</p>}
-          {current !== 'done' && (
-            <button className="row link" onClick={() => openTask(null)} style={{ minHeight: 48 }}>
-              <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#4A63A8" /><path d="M12 7v10M7 12h10" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" /></svg>
-              New Task
-            </button>
-          )}
-        </div>
-
-        {waiting.length > 0 && (
-          <section className="section" style={{ gap: 6 }}>
-            <h3 className="group-header">Waiting on other tasks</h3>
-            <div className="list icons">
-              {waiting.map((t) => (
-                <button key={t.id} className="row" style={{ padding: '10px 16px' }} onClick={() => openTask(t)}>
-                  <span className="row-icon" style={{ width: 28, height: 28, background: '#8E6CC0' }}><I.lock size={16} /></span>
-                  <span className="grow" style={{ display: 'flex', flexDirection: 'column' }}>
-                    <span dir="auto">{t.title}</span>
-                    <span style={{ fontSize: 15, color: 'var(--label2)' }}>Starts when {t.depends_on.map(titleOf).filter(Boolean).join(' and ')} {t.depends_on.length > 1 ? 'are' : 'is'} done</span>
-                  </span>
-                  <AvatarStack ids={assigneesOf(t)} size={28} doneIds={t.status === 'done' ? [] : t.done_ids} />
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-      </>}
+      {project.brief && <Brief text={project.brief} />}
 
       {acts.length > 0 && (
-        <section className="section" style={{ gap: 6 }}>
-          <h3 className="group-header">Activity</h3>
-          <div className="card" style={{ borderRadius: 12, gap: 12 }}>
+        <section className="section">
+          <p className="lbl">Activity</p>
+          <div className="list">
             {acts.slice(0, 5).map((a) => (
-              <div key={a.id} style={{ display: 'flex', gap: 10, fontSize: 15, lineHeight: '20px' }}>
-                <span style={{ flex: 'none', width: 8, height: 8, marginTop: 6, borderRadius: 4, background: a.action === 'task_moved' ? STATUS_COLOR[(a.detail.split('->')[1] as Status)] || '#A39A8B' : '#4A63A8' }} />
-                <span style={{ flex: 1 }} dir="auto">{actText(a)}</span>
-                <span style={{ fontSize: 13, color: 'var(--label2)' }}>{shortAgo(a.created_at)}</span>
+              <div key={a.id} className="row" style={{ minHeight: 48, '--inset': '52px' } as React.CSSProperties}>
+                <Avatar id={a.user_id} name={people[a.user_id || 0]?.name || 'Someone'} size={24} />
+                <span className="grow" style={{ fontSize: 14, lineHeight: '19px', padding: '8px 0' }} dir="auto">{actText(a)}</span>
+                <span className="s" style={{ flex: 'none' }}>{shortAgo(a.created_at)}</span>
               </div>
             ))}
           </div>

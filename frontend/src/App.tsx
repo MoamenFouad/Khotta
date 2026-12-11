@@ -19,10 +19,10 @@ function TabBar() {
   if (loc.pathname.startsWith('/assistant')) return null
   const is = (p: string) => (p === '/' ? loc.pathname === '/' || loc.pathname === '/inbox' || loc.pathname === '/settings' : loc.pathname.startsWith(p))
   const tabs = [
-    { to: '/', label: 'Today', on: is('/'), icon: (on: boolean) => <I.today fill={on} /> },
-    { to: '/projects', label: 'Projects', on: is('/projects') || is('/tasks'), icon: (on: boolean) => <I.folder fill={on} /> },
-    { to: '/chats', label: 'Chats', on: is('/chats'), icon: (on: boolean) => <I.chat fill={on} /> },
-    { to: '/team', label: 'Team', on: is('/team'), icon: (on: boolean) => <I.team fill={on} /> },
+    { to: '/', label: 'Today', on: is('/'), icon: () => <I.home /> },
+    { to: '/projects', label: 'Projects', on: is('/projects') || is('/tasks'), icon: () => <I.grid /> },
+    { to: '/chats', label: 'Chats', on: is('/chats'), icon: () => <I.bubble /> },
+    { to: '/team', label: 'Team', on: is('/team'), icon: () => <I.people /> },
   ]
   const idx = Math.max(0, tabs.findIndex((t) => t.on))
   return (
@@ -31,11 +31,11 @@ function TabBar() {
         <span className="lens" aria-hidden="true" style={{ transform: `translateX(${idx * 100}%)` }} />
         {tabs.map((t) => (
           <NavLink key={t.to} to={t.to} end={t.to === '/'} className={t.on ? 'active' : ''} aria-current={t.on ? 'page' : undefined}>
-            {t.icon(t.on)}{t.label}
+            {t.icon()}{t.label}
           </NavLink>
         ))}
       </nav>
-      <Link to="/assistant" className="mic-fab glass" aria-label="Talk to Khotta"><I.mic /></Link>
+      <Link to="/assistant" className="mic-fab glass" aria-label="Talk to Khotta"><I.micLine /></Link>
     </div>
   )
 }

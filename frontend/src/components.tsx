@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Task } from './api'
 import { useApp } from './store'
-import { PRIORITY_LABEL, dueLabel, dueState, initials } from './util'
+import { PRIORITY_LABEL, dueState, initials, rowDue } from './util'
 
 const AVATAR_TONES = ['#2F9E64', '#4A63A8', '#C9822B', '#B4546A', '#8E6CC0', '#3D8EA0']
 export const personColor = (id: number) => AVATAR_TONES[(Math.max(id, 1) - 1) % AVATAR_TONES.length]
@@ -13,21 +13,28 @@ const sv = (size: number, children: ReactNode, fill = false, color = 'currentCol
     fill={fill ? 'currentColor' : 'none'} stroke={fill ? 'none' : 'currentColor'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
 )
 export const I = {
-  back: ({ size = 22 }: IconProps) => sv(size, <path d="M15 5l-7 7 7 7" strokeWidth="2.4" />),
+  back: ({ size = 20 }: IconProps) => sv(size, <path d="M15 5l-7 7 7 7" strokeWidth="1.8" />),
+  /* design set: 1.6 stroke, used by the tab bar and page tops */
+  home: ({ size = 22 }: IconProps) => sv(size, <path d="M4 11l8-7 8 7v9H4z" strokeWidth="1.6" />),
+  grid: ({ size = 22 }: IconProps) => sv(size, <><rect x="4" y="4" width="16" height="16" rx="3" strokeWidth="1.6" /><path d="M4 10h16M10 10v10" strokeWidth="1.6" /></>),
+  bubble: ({ size = 22 }: IconProps) => sv(size, <path d="M5 18l-1 3 4-1.5A8 8 0 1 0 5 18z" strokeWidth="1.6" />),
+  people: ({ size = 22 }: IconProps) => sv(size, <><circle cx="9" cy="8" r="3.5" strokeWidth="1.6" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 4 6" strokeWidth="1.6" /></>),
+  micLine: ({ size = 24 }: IconProps) => sv(size, <><rect x="9" y="3" width="6" height="11" rx="3" strokeWidth="1.8" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" strokeWidth="1.8" /></>),
+  lock: ({ size = 14 }: IconProps) => sv(size, <><rect x="5" y="11" width="14" height="9" rx="2" strokeWidth="1.8" /><path d="M8 11V8a4 4 0 0 1 8 0v3" strokeWidth="1.8" /></>),
+  clock: ({ size = 16 }: IconProps) => sv(size, <><circle cx="12" cy="12" r="8.5" strokeWidth="1.6" /><path d="M12 7.5V12l3 2" strokeWidth="1.6" /></>),
+  search: ({ size = 16 }: IconProps) => sv(size, <><circle cx="11" cy="11" r="6.5" strokeWidth="1.8" /><path d="M16 16l4 4" strokeWidth="1.8" /></>),
   chev: ({ size = 13 }: IconProps) => sv(size, <path d="M9 5l7 7-7 7" strokeWidth="2.8" />, false, '#A39A8B'),
   updown: ({ size = 13 }: IconProps) => sv(size, <path d="M8 9l4-4 4 4M8 15l4 4 4-4" strokeWidth="2.6" />, false, '#A39A8B'),
   close: ({ size = 18 }: IconProps) => sv(size, <path d="M6 6l12 12M18 6L6 18" strokeWidth="2.4" />),
   check: ({ size = 20, color }: IconProps) => sv(size, <path d="M5 12l5 5 9-10" strokeWidth="2.6" />, false, color),
-  plus: ({ size = 22 }: IconProps) => sv(size, <path d="M12 5v14M5 12h14" strokeWidth="2.4" />),
-  bell: ({ size = 21 }: IconProps) => sv(size, <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Zm4 4a2 2 0 0 0 4 0" strokeWidth="1.8" />),
-  more: ({ size = 22 }: IconProps) => sv(size, <><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></>, true),
-  search: ({ size = 17 }: IconProps) => sv(size, <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></>),
+  plus: ({ size = 22 }: IconProps) => sv(size, <path d="M12 5v14M5 12h14" strokeWidth="1.6" />),
+  bell: ({ size = 22 }: IconProps) => sv(size, <path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4" strokeWidth="1.6" />),
+  more: ({ size = 20 }: IconProps) => sv(size, <><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></>, true),
   trash: ({ size = 20 }: IconProps) => sv(size, <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />),
   mic: ({ size = 26, color }: IconProps) => sv(size, <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" />, true, color),
   camera: ({ size = 18 }: IconProps) => sv(size, <><path d="M4 8h3l2-3h6l2 3h3v11H4Z" /><circle cx="12" cy="13" r="3.5" /></>),
   sparkle: ({ size = 18, color = '#fff' }: IconProps) => sv(size, <path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2Zm6 12 .9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9L18 14Z" />, true, color),
   flag: ({ size = 18, color = '#E8912D' }: IconProps) => sv(size, <path d="M5 3h2v18H5zM7 4h11l-2.5 4L18 12H7z" />, true, color),
-  lock: ({ size = 12 }: IconProps) => sv(size, <path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z" strokeWidth="2.4" />),
   flame: ({ size = 15 }: IconProps) => sv(size, <path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5Z" />, true, '#E8912D'),
   play: ({ size = 16 }: IconProps) => sv(size, <path d="M7 4v16l13-8z" />, true),
   share: ({ size = 20 }: IconProps) => sv(size, <path d="M12 3v12M7 8l5-5 5 5M5 13v7h14v-7" />),
@@ -159,53 +166,57 @@ interface TaskRowProps {
   projectName?: string
   showAssignee?: boolean
   blocks?: number
+  noSlack?: boolean   // on the critical path: a delay moves the deadline
   waitsFor?: string
   rich?: boolean
 }
 
-export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blocks = 0, waitsFor, rich }: TaskRowProps) {
-  const { me } = useApp()
+export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blocks = 0, waitsFor, rich, noSlack }: TaskRowProps) {
+  const { me, people } = useApp()
   const done = isDoneFor(task, me?.id)
-  const shared = assigneesOf(task).length > 1
-  const partsLeft = shared && task.status !== 'done' ? assigneesOf(task).length - (task.done_ids?.length || 0) : 0
+  const ids = assigneesOf(task)
+  const shared = ids.length > 1
   const state = dueState(task.due_at, done)
   const hot = task.priority === 'high' || task.priority === 'urgent'
-  const dueText = task.due_at ? dueLabel(task.due_at) : ''
+  const dueText = task.due_at ? rowDue(task.due_at) : ''
+  const locked = task.blocked && !done
+  const name = (id: number) => (id === me?.id ? 'You' : (people[id]?.name || 'Someone').split(' ')[0])
+  const bits: string[] = []
+  if (locked) bits.push(waitsFor ? `After ${waitsFor}` : 'Waiting on another task')
+  else {
+    if (showAssignee || rich) bits.push(ids.length === 0 ? 'No one yet' : shared ? `${task.done_ids?.length || 0} of ${ids.length} done` : name(ids[0]))
+    if (projectName) bits.push(projectName)
+    if (task.status === 'in_progress' && !done) bits.push('in progress')
+    if (task.status === 'review' && !done) bits.push('in review')
+    if (shared && !showAssignee && !rich && task.status !== 'done') bits.push(`${task.done_ids?.length || 0} of ${ids.length} done`)
+    if ((rich || showAssignee) && task.estimate_hours && !done && !shared) bits.push(`${task.estimate_hours} h`)
+    if (noSlack && !done) bits.push('no slack')
+    if (rich && task.checklist_total > 0) bits.push(`${task.checklist_done} of ${task.checklist_total} steps`)
+    if (rich && blocks > 0) bits.push(`blocks ${blocks}`)
+  }
+  const sub = bits.join(', ')
   return (
     <div className={`task-row ${done ? 'done' : ''}`}>
-      <button className={`check ${done ? 'on' : ''}`} onClick={onToggle}
-        aria-label={done ? `Mark “${task.title}” not done${shared && task.status !== 'done' ? ' for you' : ''}`
-          : shared ? `Mark your part of “${task.title}” done` : `Complete “${task.title}”`}>
-        {done && <I.check size={14} color="#fff" />}
-      </button>
+      {locked ? (
+        <span className="check locked" role="img" aria-label="Waiting on another task"><I.lock size={15} /></span>
+      ) : (
+        <button className={`check ${done ? 'on' : ''}`} onClick={onToggle}
+          aria-label={done ? `Mark “${task.title}” not done${shared && task.status !== 'done' ? ' for you' : ''}`
+            : shared ? `Mark your part of “${task.title}” done` : `Complete “${task.title}”`}>
+          {done && <I.check size={13} color="currentColor" />}
+        </button>
+      )}
       <button className="task-main" onClick={onOpen}>
-        <span className="task-title" dir="auto">{task.title}</span>
-        {rich ? (
-          <span className="tags">
-            {task.due_at && <span className={`tag ${state === 'overdue' ? 'red' : state === 'today' ? 'orange' : ''}`}>
-              {state === 'overdue' ? `Overdue, ${dueText}` : dueText}</span>}
-            {hot && <span className={`tag ${task.priority === 'urgent' ? 'red' : 'orange'}`}>{PRIORITY_LABEL[task.priority]}</span>}
-            {task.blocked && <span className="tag purple">Waiting</span>}
-            {shared && task.status !== 'done' && <span className={`tag ${task.done_ids?.length ? 'green' : ''}`}>{task.done_ids?.length || 0} of {assigneesOf(task).length} done</span>}
-            {blocks > 0 && <span className="tag">Blocks {blocks}</span>}
-            {task.estimate_hours ? <span className="tag blue">{task.estimate_hours} h</span> : null}
-            {task.checklist_total > 0 && <span className={`tag ${task.checklist_done === task.checklist_total ? 'green' : ''}`}>☑ {task.checklist_done}/{task.checklist_total}</span>}
-            {task.comment_count > 0 && <span className="tag">💬 {task.comment_count}</span>}
+        <span className="task-title" dir="auto">{task.title}{hot && !done && <span className="hot" aria-label={`${PRIORITY_LABEL[task.priority]} priority`}> !</span>}</span>
+        {sub && (
+          <span className="task-sub">
+            {(showAssignee || rich) && !locked && ids.length > 0 && <AvatarStack ids={ids} size={18} max={3} doneIds={task.status === 'done' ? [] : task.done_ids} />}
+            {locked && <I.lock size={12} />}
+            <span className="sub-text" dir="auto">{sub.charAt(0).toUpperCase() + sub.slice(1)}</span>
           </span>
-        ) : (
-          (dueText || projectName) && (
-            <span className="task-sub">
-              {dueText && <span className={state === 'overdue' ? 'late' : state === 'today' ? 'soon' : ''}>{dueText}</span>}
-              {dueText && projectName ? ' · ' : ''}{projectName}
-              {partsLeft > 0 && done ? ` · waiting on ${partsLeft} more` : ''}
-            </span>
-          )
         )}
-        {!rich && task.blocked && <span className="task-note"><I.lock />{waitsFor ? `Waiting for ${waitsFor}` : 'Waiting on another task'}</span>}
       </button>
-      {showAssignee ? <AvatarStack ids={assigneesOf(task)} size={30} doneIds={task.status === 'done' ? [] : task.done_ids} />
-        : hot && !done && <span className="flag" role="img" aria-label={`${PRIORITY_LABEL[task.priority]} priority`}>
-          <I.flag color={task.priority === 'urgent' ? '#E5484D' : '#E8912D'} /></span>}
+      {dueText && <span className={`task-due ${state === 'overdue' ? 'late' : ''}`}>{dueText}</span>}
     </div>
   )
 }
