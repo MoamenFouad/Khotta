@@ -5,7 +5,7 @@ interface Ctx {
   me: Me | null
   ready: boolean
   team: Team | null
-  people: Record<number, { id: number; name: string }>
+  people: Record<number, { id: number; name: string; photo_url?: string | null }>
   signIn: (t: string, me: Me) => void
   signOut: () => void
   setMe: (m: Me) => void
@@ -62,6 +62,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const people: Ctx['people'] = {}
   team?.people.forEach((p) => { people[p.id] = p })
+  if (me) people[me.id] = { ...people[me.id], id: me.id, name: me.name, photo_url: me.photo_url }
 
   return (
     <AppCtx.Provider value={{

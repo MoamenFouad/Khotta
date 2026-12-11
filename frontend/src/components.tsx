@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { Task } from './api'
 import { useApp } from './store'
 import { PRIORITY_LABEL, dueLabel, dueState, initials } from './util'
@@ -24,6 +24,7 @@ export const I = {
   search: ({ size = 17 }: IconProps) => sv(size, <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></>),
   trash: ({ size = 20 }: IconProps) => sv(size, <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />),
   mic: ({ size = 26, color }: IconProps) => sv(size, <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" />, true, color),
+  camera: ({ size = 18 }: IconProps) => sv(size, <><path d="M4 8h3l2-3h6l2 3h3v11H4Z" /><circle cx="12" cy="13" r="3.5" /></>),
   sparkle: ({ size = 18, color = '#fff' }: IconProps) => sv(size, <path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2Zm6 12 .9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9L18 14Z" />, true, color),
   flag: ({ size = 18, color = '#E8912D' }: IconProps) => sv(size, <path d="M5 3h2v18H5zM7 4h11l-2.5 4L18 12H7z" />, true, color),
   lock: ({ size = 12 }: IconProps) => sv(size, <path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z" strokeWidth="2.4" />),
@@ -42,14 +43,66 @@ export const I = {
   gear: ({ size = 24 }: IconProps) => sv(size, <><circle cx="12" cy="12" r="3" /><path d="M19.4 12a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2-1.2L14.5 3h-4l-.4 2.6a7.6 7.6 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z" /></>),
 }
 
-export function Avatar({ id, name, size = 30 }: { id?: number | null; name?: string; size?: number }) {
+/** A person: their photo once they add one, otherwise their initials on a soft tint. */
+export function Avatar({ id, name, size = 30, photo }: { id?: number | null; name?: string; size?: number; photo?: string | null }) {
+  const { people } = useApp()
+  const src = photo !== undefined ? photo : id ? people[id]?.photo_url : null
+  const [broken, setBroken] = useState<string | null>(null)
   if (!id || !name) {
     return <span className="avatar empty" style={{ width: size, height: size, fontSize: size * 0.4 }} aria-label="Unassigned">?</span>
   }
+  const showPhoto = !!src && broken !== src
   return (
-    <span className="avatar" title={name} aria-label={name}
+    <span className={showPhoto ? 'avatar photo' : 'avatar'} title={name} role="img" aria-label={name}
       style={{ width: size, height: size, fontSize: size * 0.4 }}>
-      {initials(name)}
+      {showPhoto ? <img src={src!} alt="" loading="lazy" decoding="async" onError={() => setBroken(src!)} /> : initials(name)}
+    </span>
+  )
+}
+
+/** Upload a photo from a file input to a PUT endpoint. Returns the server's reply. */
+export async function uploadPhoto<T>(path: string, file: File): Promise<T> {
+  const { api } = await import('./api')
+  const form = new FormData()
+  const small = await shrinkPhoto(file)
+  form.append('file', small, small === file ? file.name : 'photo.jpg')
+  return api<T>(path, { method: 'PUT', form })
+}
+
+/** Phone photos are several MB; send at most 1600 px so uploads are quick. The server crops and resizes again. */
+async function shrinkPhoto(file: File, max = 1600): Promise<Blob> {
+  try {
+    if (!('createImageBitmap' in window) || file.size < 400_000) return file
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
+    const scale = Math.min(1, max / Math.max(bmp.width, bmp.height))
+    if (scale === 1 && file.size < 2_000_000) { bmp.close(); return file }
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(bmp.width * scale)
+    canvas.height = Math.round(bmp.height * scale)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return file
+    ctx.fillStyle = '#FBF5EC'  // transparent parts become cream, as on the server
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+    bmp.close()
+    const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/jpeg', 0.9))
+    return blob && blob.size < file.size ? blob : file
+  } catch {
+    return file  // the server can still handle the original
+  }
+}
+
+/** A project: its photo once someone adds one, otherwise its first letter. */
+export function ProjectIcon({ project, size = 36, className = 'proj-ic' }: {
+  project: { name: string; thumb_url?: string | null }; size?: number; className?: string
+}) {
+  const [broken, setBroken] = useState<string | null>(null)
+  const src = project.thumb_url
+  const showPhoto = !!src && broken !== src
+  return (
+    <span className={showPhoto ? `${className} photo` : className} aria-hidden="true"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }}>
+      {showPhoto ? <img src={src!} alt="" loading="lazy" decoding="async" onError={() => setBroken(src!)} /> : project.name.trim()[0]?.toUpperCase()}
     </span>
   )
 }

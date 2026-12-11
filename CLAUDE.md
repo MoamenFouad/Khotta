@@ -53,7 +53,7 @@ Environment variable names are in `backend/app/config.py` (for example `DATABASE
 ```
 backend/app/
   models.py        tables: workspace, user, project, member, task, task_assignees, dependency,
-                   checklist, comment, chat, attachment, pending action, notification, reminder log
+                   checklist, comment, chat, attachment, pending action, notification, reminder log, photo
   services.py      business rules: permissions, tasks, assignees, activity log, notifications
   ai.py            assistant: context, tools (TOOLS), approval flow, plan check, reply tidying
   architect.py     "plan a project from an idea": design call, then deterministic scheduling
@@ -64,8 +64,9 @@ backend/app/
   scheduler.py     run_tick: task reminders, project deadlines, morning brief, regular reminders, roasts
   roast.py, roast_lines.py   hand-written Franko roasts (paused, see below)
   push.py          notify() saves to the inbox and sends Web Push
+  photos.py        photo resizing (Pillow, WebP, no metadata) and signed photo links
   migrate.py       forward-only column migrations and backfills
-  routers/         auth_routes, projects, team, assistant, notifications, mcp (AI connector)
+  routers/         auth_routes, projects, team, photos, assistant, notifications, mcp (AI connector)
 backend/tests/test_app.py   all backend tests (pytest)
 frontend/src/
   pages/           Today, Projects, ProjectBoard, Chats, Team, Assistant, Inbox, Settings, Login,
@@ -111,6 +112,16 @@ frontend/src/
   (`pages/TaskList.tsx`, `GET /api/team/tasks/{view}`). Counts in `/api/team/summary` and the pages
   both come from `routers/team.py::_my_views`, so they always match, and both use per-person done.
   Needs Review is tasks in Review in projects where you're admin: Approve or Send Back.
+- **Photos.** Your own photo: `PUT/DELETE /api/auth/me/photo`. A project's photo, anyone in the
+  project: `PUT/DELETE /api/projects/{id}/photo` (a 1200x600 cover for the project page and a
+  256 px square for lists). The phone shrinks a photo to 1600 px before sending
+  (`uploadPhoto` in `components.tsx`); the server (`photos.py`) applies EXIF rotation, crops,
+  saves WebP without metadata into the `photos` table, and refuses files over 12 MB or 50 MP.
+  `User.photo_version` and `Project.photo_version` (0 = none) go into the link, which is signed
+  with `JWT_SECRET` so `<img>` tags load it without signing in, and each upload gets a new link
+  so phones can cache it forever. API fields: `photo_url` on people, `photo_url` and `thumb_url`
+  on projects. The AI connector leaves them out. `Avatar` and `ProjectIcon` show the photo, or a
+  letter when there isn't one.
 - **Notifications.** Assigned, unblocked, review, sent back, comments and @mentions, 24 h and 2 h before due,
   overdue, project deadline in 3 days and 1 day, morning brief at the hour each person picks.
 - **Regular reminders.** Settings → Reminders: off or every 1, 2, 3, 4 or 6 hours (default 4),

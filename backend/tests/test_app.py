@@ -998,3 +998,113 @@ def test_app_shell_uses_the_khotta_look():
     assert "@media (prefers-color-scheme: dark)" in css
     # The minifier keeps only the last of two equal properties, so the standard one must come last.
     assert "backdrop-filter: blur(24px) saturate(190%); -webkit-backdrop-filter" not in css
+
+
+def _jpeg(w=800, h=600, color=(200, 40, 40), exif_orientation=None) -> bytes:
+    import io
+    from PIL import Image
+    img = Image.new("RGB", (w, h), color)
+    out = io.BytesIO()
+    if exif_orientation:
+        exif = Image.Exif()
+        exif[0x0112] = exif_orientation  # Orientation
+        exif[0x010F] = "SecretPhoneMaker"  # Make: must not survive
+        img.save(out, "JPEG", exif=exif.tobytes())
+    else:
+        img.save(out, "JPEG")
+    return out.getvalue()
+
+
+def test_profile_photo_upload_rotate_strip_and_serve(c, team):
+    import io
+    from PIL import Image
+    mo, ya = team["Mo"], team["Yassin"]
+    # Wide photo saved with "rotate 90" in EXIF: it must come out upright and square, with no metadata.
+    r = c.put("/api/auth/me/photo", headers=H(mo["token"]),
+              files={"file": ("me.jpg", _jpeg(900, 400, exif_orientation=6), "image/jpeg")})
+    assert r.status_code == 200, r.text
+    url = r.json()["photo_url"]
+    assert url and url.startswith(f"/api/photos/user/{mo['id']}/1?s=")
+
+    # Teammates see it on the team list, and the link loads without the sign-in header.
+    people = {p["id"]: p for p in c.get("/api/team", headers=H(ya["token"])).json()["people"]}
+    assert people[mo["id"]]["photo_url"] == url
+    img_r = c.get(url)
+    assert img_r.status_code == 200
+    assert img_r.headers["content-type"] == "image/webp"
+    assert "immutable" in img_r.headers["cache-control"]
+    img = Image.open(io.BytesIO(img_r.content))
+    assert img.format == "WEBP" and img.size == (384, 384)
+    assert not img.getexif() and b"SecretPhoneMaker" not in img_r.content
+
+    # A wrong signature, another version or another person's id is not served.
+    assert c.get(url[:-4] + "0000").status_code == 404
+    assert c.get(url.replace("/1?", "/2?")).status_code == 404
+    assert c.get(url.replace(f"/user/{mo['id']}/", f"/user/{ya['id']}/")).status_code == 404
+
+    # A new upload gets a new link; the old one stops working.
+    r = c.put("/api/auth/me/photo", headers=H(mo["token"]), files={"file": ("me.jpg", _jpeg(), "image/jpeg")})
+    new_url = r.json()["photo_url"]
+    assert new_url != url and f"/{mo['id']}/2?" in new_url
+    assert c.get(url).status_code == 404 and c.get(new_url).status_code == 200
+
+    # Removing it brings the letter back.
+    r = c.delete("/api/auth/me/photo", headers=H(mo["token"]))
+    assert r.status_code == 200 and r.json()["photo_url"] is None
+    assert c.get(new_url).status_code == 404
+
+
+def test_photo_rejects_non_images_and_needs_sign_in(c, team):
+    mo = team["Mo"]
+    r = c.put("/api/auth/me/photo", headers=H(mo["token"]),
+              files={"file": ("notes.txt", b"just some text", "image/jpeg")})
+    assert r.status_code == 400 and "photo" in r.json()["detail"]
+    r = c.put("/api/auth/me/photo", headers=H(mo["token"]), files={"file": ("x.jpg", b"", "image/jpeg")})
+    assert r.status_code == 400
+    assert c.put("/api/auth/me/photo", files={"file": ("me.jpg", _jpeg(), "image/jpeg")}).status_code == 401
+
+
+def test_photo_refuses_decompression_bombs(c, team):
+    import io
+    from PIL import Image
+    # A tiny PNG that claims 60 million pixels.
+    out = io.BytesIO()
+    Image.new("1", (10000, 6000)).save(out, "PNG")
+    r = c.put("/api/auth/me/photo", headers=H(team["Mo"]["token"]),
+              files={"file": ("bomb.png", out.getvalue(), "image/png")})
+    assert r.status_code == 400
+
+
+def test_project_photo_any_member_cover_and_thumb(c, team):
+    import io
+    from PIL import Image
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Photo project", "member_ids": [ya["id"]]}).json()["id"]
+
+    # Yassin is a member, not the admin, and can still set the photo. Nour isn't on the project.
+    png = io.BytesIO()
+    Image.new("RGBA", (500, 500), (0, 0, 0, 0)).save(png, "PNG")
+    r = c.put(f"/api/projects/{pid}/photo", headers=H(ya["token"]), files={"file": ("p.png", png.getvalue(), "image/png")})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    cover = Image.open(io.BytesIO(c.get(body["photo_url"]).content))
+    thumb = Image.open(io.BytesIO(c.get(body["thumb_url"]).content))
+    assert cover.size == (1200, 600) and thumb.size == (256, 256)
+    assert cover.mode == "RGB"  # transparency sits on cream, not black
+    assert cover.getpixel((600, 300)) == pytest.approx((251, 245, 236), abs=6)
+    r = c.put(f"/api/projects/{pid}/photo", headers=H(no["token"]), files={"file": ("p.jpg", _jpeg(), "image/jpeg")})
+    assert r.status_code == 403
+
+    # Lists carry the thumbnail; the activity log says who changed it.
+    listed = {p["id"]: p for p in c.get("/api/projects", headers=H(mo["token"])).json()}
+    assert listed[pid]["thumb_url"] == body["thumb_url"]
+    acts = c.get("/api/team/activity", headers=H(mo["token"])).json()
+    assert any(a["action"] == "project_photo" and a["user_id"] == ya["id"] for a in acts)
+
+    # Deleting the project deletes its photos.
+    from app.db import SessionLocal
+    from app.models import Photo
+    assert c.delete(f"/api/projects/{pid}", headers=H(mo["token"])).status_code == 200
+    with SessionLocal() as db:
+        assert db.query(Photo).filter(Photo.owner_id == pid, Photo.kind.in_(("project", "project_thumb"))).count() == 0
+    assert c.get(body["photo_url"]).status_code == 404

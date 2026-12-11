@@ -7,6 +7,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -40,6 +41,7 @@ class User(Base):
     quiet_start: Mapped[int] = mapped_column(Integer, default=23)  # no reminders from this local hour...
     quiet_end: Mapped[int] = mapped_column(Integer, default=9)     # ...until this one
     mcp_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)  # Claude connector link
+    photo_version: Mapped[int] = mapped_column(Integer, default=0)  # 0 = no photo, shows a letter
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -71,6 +73,7 @@ class Project(Base):
     deadline: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="active")  # active | archived
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    photo_version: Mapped[int] = mapped_column(Integer, default=0)  # 0 = no photo, shows a letter
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     members: Mapped[list["ProjectMember"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
@@ -251,4 +254,16 @@ class ChatAttachment(Base):
     filename: Mapped[str] = mapped_column(String(200))
     kind: Mapped[str] = mapped_column(String(60))
     text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Photo(Base):
+    """A profile or project photo, already resized to WebP. kind: user | project (cover) | project_thumb."""
+    __tablename__ = "photos"
+    __table_args__ = (UniqueConstraint("kind", "owner_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    owner_id: Mapped[int] = mapped_column(Integer, index=True)  # users.id or projects.id, by kind
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    mime: Mapped[str] = mapped_column(String(40), default="image/webp")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

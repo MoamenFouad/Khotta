@@ -15,6 +15,7 @@ export interface Me {
   remind_every: number   // hours between reminders, 0 = off
   quiet_start: number    // local hour
   quiet_end: number
+  photo_url: string | null  // null shows a letter
 }
 
 export interface Person {
@@ -29,6 +30,7 @@ export interface Person {
   hours: number
   roast_ok: boolean
   last_active: string | null
+  photo_url: string | null
 }
 
 export interface Team {
@@ -49,6 +51,8 @@ export interface Project {
   members: { user_id: number; role: string }[]
   task_count: number
   done_count: number
+  photo_url: string | null  // 1200x600 cover for the project page
+  thumb_url: string | null  // square, for lists
 }
 
 export interface Task {

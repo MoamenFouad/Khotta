@@ -26,6 +26,7 @@ from .models import (
     utcnow,
 )
 from .push import notify
+from . import photos
 
 STATUS_LABEL = {
     "backlog": "Backlog",
@@ -186,11 +187,14 @@ def project_out(db: Session, p: Project, user: User) -> dict:
         "members": [{"user_id": m.user_id, "role": m.role} for m in p.members],
         "task_count": len(tasks),
         "done_count": sum(1 for s in tasks if s == "done"),
+        "photo_url": photos.url("project", p.id, p.photo_version),
+        "thumb_url": photos.url("project_thumb", p.id, p.photo_version),
     }
 
 
 def user_out(u: User) -> dict:
-    return {"id": u.id, "name": u.name, "email": u.email}
+    return {"id": u.id, "name": u.name, "email": u.email,
+            "photo_url": photos.url("user", u.id, u.photo_version)}
 
 
 # ---------- projects ----------

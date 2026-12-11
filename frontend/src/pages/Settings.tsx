@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Me } from '../api'
-import { Avatar, I } from '../components'
+import { Avatar, I, uploadPhoto } from '../components'
 import { enablePush, isSubscribed, pushPermission } from '../push'
 import { useApp } from '../store'
 import { isIOS, isStandalone } from '../util'
@@ -39,7 +39,7 @@ function reminderTimes(every: number, qs: number, qe: number) {
 export default function Settings() {
   const [brain, setBrain] = useState('')
   useEffect(() => { api<{ brain: string }>('/api/ai/status').then((r) => setBrain(r.brain)).catch(() => {}) }, [])
-  const { me, setMe, toast, signOut } = useApp()
+  const { me, setMe, toast, signOut, refreshTeam } = useApp()
   const [name, setName] = useState(me?.name || '')
   const [subscribed, setSubscribed] = useState(false)
   const [perm, setPerm] = useState(pushPermission())
@@ -71,13 +71,26 @@ export default function Settings() {
 
       <div className="list">
         <div className="row" style={{ padding: '12px 16px' }}>
-          <Avatar id={me.id} name={me.name} size={56} />
+          <label className="photo-pick" aria-label={me.photo_url ? 'Change your photo' : 'Add your photo'}>
+            <Avatar id={me.id} name={me.name} size={56} photo={me.photo_url} />
+            <span className="edit" aria-hidden="true"><I.camera size={12} /></span>
+            <input type="file" accept="image/*" className="sr" onChange={async (e) => {
+              const f = e.target.files?.[0]; e.target.value = ''
+              if (!f) return
+              try { setMe(await uploadPhoto<Me>('/api/auth/me/photo', f)); refreshTeam(); toast('Photo updated') } catch (err) { toast((err as Error).message) }
+            }} />
+          </label>
           <span className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             <label><span className="sr">Your name</span>
               <input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== me.name && patch({ name })}
                 style={{ border: 0, padding: 0, fontSize: 20, fontWeight: 600, background: 'transparent', outline: 'none', width: '100%' }} />
             </label>
             <span style={{ fontSize: 15, color: 'var(--label2)' }}>{me.email}</span>
+            {me.photo_url && (
+              <button className="link-btn" style={{ alignSelf: 'flex-start' }} onClick={async () => {
+                try { setMe(await api<Me>('/api/auth/me/photo', { method: 'DELETE' })); refreshTeam(); toast('Photo removed') } catch (err) { toast((err as Error).message) }
+              }}>Remove photo</button>
+            )}
           </span>
         </div>
       </div>

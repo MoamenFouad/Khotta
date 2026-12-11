@@ -22,6 +22,8 @@ COLUMNS = [
     ("task_assignees", "done_at", "TIMESTAMP"),
     ("users", "quiet_start", "INTEGER DEFAULT 23"),
     ("users", "quiet_end", "INTEGER DEFAULT 9"),
+    ("users", "photo_version", "INTEGER DEFAULT 0"),
+    ("projects", "photo_version", "INTEGER DEFAULT 0"),
 ]
 
 

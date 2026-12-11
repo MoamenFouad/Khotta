@@ -18,6 +18,8 @@ deadlines and dependencies, then reminds everyone with push notifications.
   honest "this doesn't fit"). The design is saved on the project as its brief.
 - **Looks like it belongs on your phone.** Navy, cream and a little coral, light and dark mode
   that follow the phone, and a Liquid Glass tab bar: Today, Projects, Chats, Team and the mic.
+- **Photos.** Add your own photo in Settings, and anyone in a project can give it a photo. Until
+  then, people and projects show a letter.
 - **Roasts 🔥 (coming soon).** Opt-in roasts in Egyptian Franko when someone goes quiet with tasks
   due. Built but paused: Settings shows "Coming soon". Set `ROASTS_ENABLED=true` to turn them back on.
 - **Claude as the brain (optional).** Add `ANTHROPIC_API_KEY` in Render's Environment and the

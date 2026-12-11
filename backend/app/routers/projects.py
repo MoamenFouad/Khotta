@@ -115,6 +115,8 @@ def patch_project(project_id: int, body: ProjectPatch, user: User = Depends(curr
 @router.delete("/projects/{project_id}")
 def delete_project(project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     p = S.get_project(db, project_id, user, admin=True)
+    from .photos import drop_project_photos
+    drop_project_photos(db, p.id)
     db.delete(p)
     db.commit()
     return {"ok": True}

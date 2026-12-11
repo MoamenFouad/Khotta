@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type Project, type Summary } from '../api'
-import { Empty, I, Ring, Sheet, SheetNav, Spinner } from '../components'
+import { Empty, I, ProjectIcon, Ring, Sheet, SheetNav, Spinner } from '../components'
 import { useApp } from '../store'
 import { PROJECT_COLORS, daysLeft, dueLabel, fromLocalInput } from '../util'
 
@@ -95,7 +95,7 @@ export default function Projects() {
               const left = daysLeft(p.deadline)
               return (
                 <Link key={p.id} to={`/projects/${p.id}`} className="proj-row" style={p.status === 'archived' ? { opacity: 0.55 } : undefined}>
-                  <span className="proj-ic" style={{ background: p.color }}>{p.name.trim()[0]?.toUpperCase()}</span>
+                  <ProjectIcon project={p} />
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{ display: 'block' }} dir="auto">{p.name}</span>
                     <span className={`sub ${left !== null && left <= 3 ? 'late' : ''}`}>{deadlineText(p.deadline)}</span>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Project } from '../api'
-import { I, Spinner } from '../components'
+import { I, ProjectIcon, Spinner } from '../components'
 import { useApp } from '../store'
 
 /** Chats: Khotta pinned first, then a chat for each project. */
@@ -39,7 +39,7 @@ export default function Chats() {
           <div className="list">
             {projects.map((p) => (
               <Link key={p.id} to={`/projects/${p.id}`} className="chat-row">
-                <span className="proj-ic" style={{ width: 48, height: 48, fontSize: 19 }}>{p.name.trim()[0]?.toUpperCase()}</span>
+                <ProjectIcon project={p} size={48} />
                 <span className="grow">
                   <span className="name">{p.name}</span>
                   <span className="last">Open the project</span>

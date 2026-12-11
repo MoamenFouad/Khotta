@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, type ProjectDetail, type Status, type Task } from '../api'
-import { Avatar, AvatarStack, I, Sheet, SheetNav, Spinner, TaskRow, assigneesOf, isDoneFor, viewStatus } from '../components'
+import { Avatar, AvatarStack, I, ProjectIcon, Sheet, SheetNav, Spinner, TaskRow, assigneesOf, isDoneFor, uploadPhoto, viewStatus } from '../components'
 import { TaskSheet } from '../TaskSheet'
 import { Timeline } from '../Timeline'
 import { useApp } from '../store'
@@ -103,6 +103,8 @@ export default function ProjectBoard() {
     if (a.action === 'task_assigned') return `${who} reassigned ${t}`
     if (a.action === 'task_deleted') return `${who} deleted “${a.detail}”`
     if (a.action === 'project_created') return `${who} created the project`
+    if (a.action === 'project_photo') return `${who} changed the project photo`
+    if (a.action === 'project_photo_removed') return `${who} removed the project photo`
     return `${who} updated the project`
   }
 
@@ -113,8 +115,10 @@ export default function ProjectBoard() {
         <div className="right"><button className="round-btn" onClick={() => setSettingsOpen(true)} aria-label="Project settings"><I.more /></button></div>
       </div>
 
+      {project.photo_url && <div className="cover"><img src={project.photo_url} alt="" /></div>}
+
       <div className="proj-head">
-        <span className="ic" style={{ background: project.color }}>{project.name.trim()[0]?.toUpperCase()}</span>
+        <ProjectIcon project={project} size={52} className="ic" />
         <div style={{ minWidth: 0 }}>
           <h1 dir="auto">{project.name}</h1>
           <p>{isAdmin ? 'You’re the admin' : 'Member'} · {members.length} {members.length === 1 ? 'person' : 'people'}</p>
@@ -297,6 +301,26 @@ function ProjectSettings({ open, onClose, data, isAdmin, teamPeople, onChanged, 
             </label>
           </div>
         ) : <p className="footnote">Only admins can edit the project and manage people.</p>}
+
+        <div className="section" style={{ gap: 6 }}>
+          <h3 className="group-header">Photo</h3>
+          <div className="list">
+            <label className="row link" style={{ '--inset': '72px' } as React.CSSProperties}>
+              <ProjectIcon project={p} size={40} />
+              <span className="grow">{p.thumb_url ? 'Change Photo' : 'Add a Photo'}</span>
+              <input type="file" accept="image/*" className="sr" onChange={(e) => {
+                const f = e.target.files?.[0]; e.target.value = ''
+                if (f) run(() => uploadPhoto(`/api/projects/${p.id}/photo`, f), 'Photo updated')
+              }} />
+            </label>
+            {p.thumb_url && (
+              <button className="row danger" onClick={() => run(() => api(`/api/projects/${p.id}/photo`, { method: 'DELETE' }), 'Photo removed')}>
+                Remove Photo
+              </button>
+            )}
+          </div>
+          <p className="footnote">Anyone in the project can change it. It shows on the project page and in your lists.</p>
+        </div>
 
         <div className="section" style={{ gap: 6 }}>
           <h3 className="group-header">People</h3>

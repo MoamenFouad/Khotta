@@ -119,7 +119,8 @@ def call_tool(db: Session, user: User, name: str, args: dict) -> dict:
     if name == "get_project":
         p = S.get_project(db, int(args["project_id"]), user)
         tasks = db.scalars(select(Task).where(Task.project_id == p.id).order_by(Task.position, Task.id)).all()
-        return _text({"project": S.project_out(db, p, user), "tasks": [S.task_out(db, t) for t in tasks]})
+        out = {k: v for k, v in S.project_out(db, p, user).items() if k not in ("photo_url", "thumb_url")}
+        return _text({"project": out, "tasks": [S.task_out(db, t) for t in tasks]})
     if name == "get_timeline":
         p = S.get_project(db, int(args["project_id"]), user)
         return _text(planning.schedule(db, p, user.timezone))

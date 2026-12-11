@@ -135,6 +135,8 @@ export function describeActivity(a: { action: string; detail: string; user_id: n
     case 'task_deleted': return `${who} deleted “${a.detail}”`
     case 'project_created': return `${who} created ${a.project_name}`
     case 'project_updated': return `${who} edited ${a.project_name}`
+    case 'project_photo': return `${who} changed the photo of ${a.project_name}`
+    case 'project_photo_removed': return `${who} removed the photo of ${a.project_name}`
     case 'member_set': case 'member_removed': return `${who} changed who’s on ${a.project_name}`
     default: return `${who} made a change in ${a.project_name}`
   }

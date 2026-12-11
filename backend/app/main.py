@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from . import migrate, models  # noqa: F401  (registers tables)
 from .config import get_settings
 from .db import Base, engine
-from .routers import assistant, auth_routes, notifications, projects, team, mcp
+from .routers import assistant, auth_routes, notifications, photos, projects, team, mcp
 from .scheduler import loop
 from .services import ServiceError
 
@@ -35,7 +35,7 @@ async def service_error(_: Request, exc: ServiceError):
     return JSONResponse({"detail": exc.message}, status_code=exc.status)
 
 
-for r in (auth_routes, team, projects, notifications, assistant, mcp):
+for r in (auth_routes, team, projects, photos, notifications, assistant, mcp):
     app.include_router(r.router)
 
 

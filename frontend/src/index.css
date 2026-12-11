@@ -646,3 +646,12 @@ h1, h2, h3, p { margin: 0; }
 .khotta-mark.sm i, .khotta-mark.sm b { transform: scale(0.75); transform-origin: 0 0; left: 5.25px; }
 .khotta-mark.sm i:nth-child(1) { top: 9px; } .khotta-mark.sm i:nth-child(2) { top: 15.75px; } .khotta-mark.sm i:nth-child(3) { top: 22.9px; }
 .khotta-mark.sm b { top: 22.9px; left: 21px; }
+
+/* ---------- photos ---------- */
+.avatar img, .proj-ic img, .proj-head .ic img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; display: block; }
+.proj-ic.photo, .proj-head .ic.photo { box-shadow: none; }
+.cover { position: relative; margin: 0 -16px; aspect-ratio: 2 / 1; max-height: 260px; overflow: hidden; background: var(--sky); }
+.cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-pick { position: relative; flex: none; border: 0; padding: 0; background: none; border-radius: 50%; }
+.photo-pick .edit { position: absolute; right: -2px; bottom: -2px; width: 22px; height: 22px; border-radius: 50%; background: var(--tint); color: var(--on-tint); display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px var(--card); }
+.link-btn { border: 0; padding: 0; background: none; color: var(--link); font: inherit; font-size: 15px; }
