@@ -5,9 +5,25 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Khotta</title>
     <meta name="description" content="Your team’s plan: who does what, and by when" />
-    <meta name="theme-color" content="#FBF5EC" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0B1222" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#FBF5EC" />
     <meta name="color-scheme" content="light dark" />
+    <script>
+      // Light, Dark or System (follows the phone), picked in Settings and kept on this device.
+      (function () {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)')
+        function apply() {
+          var pick = 'system'
+          try { pick = localStorage.getItem('khotta.theme') || 'system' } catch (e) {}
+          var dark = pick === 'dark' || (pick === 'system' && mq.matches)
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+          var m = document.querySelector('meta[name="theme-color"]')
+          if (m) m.setAttribute('content', dark ? '#0B1222' : '#FBF5EC')
+        }
+        window.khottaTheme = apply
+        apply()
+        mq.addEventListener ? mq.addEventListener('change', apply) : mq.addListener(apply)
+      })()
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

@@ -990,12 +990,17 @@ def test_app_shell_uses_the_khotta_look():
     assert (web / "public" / "apple-touch-icon.png").exists()
 
     head = (web / "index.html").read_text(encoding="utf-8")
-    assert 'content="#FBF5EC" media="(prefers-color-scheme: light)"' in head
-    assert 'content="#0B1222" media="(prefers-color-scheme: dark)"' in head
     assert "Schibsted+Grotesk" in head
+    # Light, Dark or System: chosen in Settings, applied in the page head before anything draws.
+    script = head.index("khotta.theme")
+    assert script < head.index("/src/main.tsx")
+    assert "prefers-color-scheme: dark" in head and "#0B1222" in head
 
     css = (web / "src" / "index.css").read_text(encoding="utf-8")
-    assert "@media (prefers-color-scheme: dark)" in css
+    assert ':root[data-theme="dark"] {' in css
+    assert "@media (prefers-color-scheme: dark)" not in css  # one source of truth: the data-theme attribute
+    theme_ts = (web / "src" / "theme.ts").read_text(encoding="utf-8")
+    assert "'khotta.theme'" in theme_ts and "khottaTheme" in theme_ts
     # The minifier keeps only the last of two equal properties, so the standard one must come last.
     assert "backdrop-filter: blur(24px) saturate(190%); -webkit-backdrop-filter" not in css
 

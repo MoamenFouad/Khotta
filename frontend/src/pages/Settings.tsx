@@ -4,6 +4,7 @@ import { api, type Me } from '../api'
 import { Avatar, I, uploadPhoto } from '../components'
 import { enablePush, isSubscribed, pushPermission } from '../push'
 import { useApp } from '../store'
+import { getTheme, setTheme, type ThemePick } from '../theme'
 import { isIOS, isStandalone } from '../util'
 
 function hourLabel(h: number) {
@@ -94,6 +95,8 @@ export default function Settings() {
           </span>
         </div>
       </div>
+
+      <Appearance />
 
       <section className="section" style={{ gap: 6 }}>
         <h3 className="group-header">Assistant</h3>
@@ -282,6 +285,27 @@ function AIConnector() {
           </code>
         )}
       </div>
+    </section>
+  )
+}
+
+function Appearance() {
+  const [pick, setPick] = useState<ThemePick>(getTheme)
+  const choose = (v: ThemePick) => { setPick(v); setTheme(v) }
+  const options: { v: ThemePick; label: string }[] = [{ v: 'system', label: 'System' }, { v: 'light', label: 'Light' }, { v: 'dark', label: 'Dark' }]
+  return (
+    <section className="section" style={{ gap: 6 }}>
+      <h3 className="group-header">Appearance</h3>
+      <div className="list">
+        <div className="row">
+          <div className="seg tall" role="radiogroup" aria-label="Appearance" style={{ flex: 1 }}>
+            {options.map((o) => (
+              <button key={o.v} role="radio" aria-checked={pick === o.v} className={pick === o.v ? 'on' : ''} onClick={() => choose(o.v)}>{o.label}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <p className="footnote">System follows your phone. This is saved on this device.</p>
     </section>
   )
 }

@@ -17,7 +17,7 @@ deadlines and dependencies, then reminds everyone with push notifications.
   a day each, dependencies respected, and a buffer before the deadline (or longer days, or an
   honest "this doesn't fit"). The design is saved on the project as its brief.
 - **Looks like it belongs on your phone.** Navy, cream and a little coral, light and dark mode
-  that follow the phone, and a Liquid Glass tab bar: Today, Projects, Chats, Team and the mic.
+  (follow the phone or pick one in Settings), and a Liquid Glass tab bar: Today, Projects, Chats, Team and the mic.
 - **Photos.** Add your own photo in Settings, and anyone in a project can give it a photo. Until
   then, people and projects show a letter.
 - **Roasts 🔥 (coming soon).** Opt-in roasts in Egyptian Franko when someone goes quiet with tasks

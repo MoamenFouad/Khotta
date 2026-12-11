@@ -43,41 +43,41 @@
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
-  color-scheme: light dark;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0B1222;
-    --card: #141D33;
-    --label: #F7F0E5;
-    --label2: #BCC0CC;
-    --label3: #8F95A8;
-    --sep: rgba(247, 240, 229, 0.12);
-    --fill: rgba(247, 240, 229, 0.08);
-    --fill2: #1D2842;
-    --track: rgba(247, 240, 229, 0.12);
-    --tint: #F3EAD9;      /* cream buttons with navy text on dark */
-    --tint-fill: #F3EAD9;
-    --on-tint: #14213D;
-    --link: #B6C3EA;
-    --accent: #FF7A62;
-    --on-accent: #10182B;
-    --sky: #18223B;
-    --sky-line: rgba(247, 240, 229, 0.08);
-    --hero: #23386A;
-    --red: #FF6B5E; --red-text: #FF8A80;
-    --orange: #F0A35C; --orange-text: #F5B270; --yellow-text: #E6C15A;
-    --green: #3FD08F; --green-text: #4CC38A;
-    --purple: #B596E6; --purple-text: #C7A6F0;
-    --indigo: #23386A;
-    --gray3: #5D6680;
-    --soft-red: rgba(255, 107, 94, 0.16); --soft-orange: rgba(240, 163, 92, 0.16); --soft-blue: #18223B; --soft-purple: rgba(181, 150, 230, 0.16); --soft-green: rgba(63, 208, 143, 0.14);
-    --glass: rgba(26, 36, 62, 0.68);
-    --glass-hi: rgba(255, 255, 255, 0.28);
-    --glass-edge: rgba(255, 255, 255, 0.16);
-    --glass-shade: rgba(0, 0, 0, 0.4);
-    --lens: rgba(255, 255, 255, 0.16);
-  }
+/* Dark: index.html sets data-theme from Settings (System follows the phone). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0B1222;
+  --card: #141D33;
+  --label: #F7F0E5;
+  --label2: #BCC0CC;
+  --label3: #8F95A8;
+  --sep: rgba(247, 240, 229, 0.12);
+  --fill: rgba(247, 240, 229, 0.08);
+  --fill2: #1D2842;
+  --track: rgba(247, 240, 229, 0.12);
+  --tint: #F3EAD9;      /* cream buttons with navy text on dark */
+  --tint-fill: #F3EAD9;
+  --on-tint: #14213D;
+  --link: #B6C3EA;
+  --accent: #FF7A62;
+  --on-accent: #10182B;
+  --sky: #18223B;
+  --sky-line: rgba(247, 240, 229, 0.08);
+  --hero: #23386A;
+  --red: #FF6B5E; --red-text: #FF8A80;
+  --orange: #F0A35C; --orange-text: #F5B270; --yellow-text: #E6C15A;
+  --green: #3FD08F; --green-text: #4CC38A;
+  --purple: #B596E6; --purple-text: #C7A6F0;
+  --indigo: #23386A;
+  --gray3: #5D6680;
+  --soft-red: rgba(255, 107, 94, 0.16); --soft-orange: rgba(240, 163, 92, 0.16); --soft-blue: #18223B; --soft-purple: rgba(181, 150, 230, 0.16); --soft-green: rgba(63, 208, 143, 0.14);
+  --glass: rgba(15, 23, 42, 0.88);         /* deep glass: dark and nearly solid */
+  --glass-hi: rgba(247, 240, 229, 0.10);
+  --glass-edge: rgba(247, 240, 229, 0.07);
+  --glass-shade: rgba(0, 0, 0, 0.5);
+  --lens: rgba(243, 234, 217, 0.10);
 }
 
 * { box-sizing: border-box; }
@@ -338,6 +338,11 @@ h1, h2, h3, p { margin: 0; }
 .tab-count { position: absolute; top: 5px; left: 50%; margin-left: 5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
 .mic-fab { flex: none; width: var(--tabbar); height: var(--tabbar); border-radius: 32px; color: var(--label); display: flex; align-items: center; justify-content: center; }
 @media (prefers-reduced-motion: reduce) { .tabbar .lens { transition: none; } }
+/* Dark: no glossy gradient (it turns grey on navy), a hairline edge, a faint cream lens. */
+:root[data-theme="dark"] .glass { background: var(--glass); box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-edge), 0 12px 32px var(--glass-shade); }
+:root[data-theme="dark"] .tabbar .lens { background: var(--lens); box-shadow: inset 0 0 0 1px rgba(243, 234, 217, 0.12); }
+:root[data-theme="dark"] .tabbar a { color: var(--label3); }
+:root[data-theme="dark"] .tabbar a.active { color: var(--label); }
 
 /* ---------- assistant ---------- */
 .chat-page { min-height: 100dvh; background: var(--bg); padding: calc(var(--safe-t) + 8px) 0 calc(var(--safe-b) + 260px); }

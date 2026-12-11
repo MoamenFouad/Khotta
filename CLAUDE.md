@@ -76,12 +76,17 @@ frontend/src/
   components.tsx   shared UI: TaskRow, Avatar, AvatarStack, assigneesOf, Sheet
   api.ts           API types and fetch helper; Rich.tsx renders assistant replies
   useRecorder.ts   mic recording with live transcript snapshots; push.ts for notifications
+  theme.ts         Appearance choice (System, Light, Dark)
 ```
 
 ## How the main features work
 
 - **Look and navigation.** All colors are CSS variables at the top of `frontend/src/index.css`
-  (`:root` for light, a `prefers-color-scheme: dark` block for dark). Use the variables, not hex
+  (`:root` for light, `:root[data-theme="dark"]` for dark). Settings → Appearance picks System,
+  Light or Dark per device (`theme.ts`, localStorage `khotta.theme`); a small script in
+  `index.html` sets `data-theme` and the theme-color before the page draws, and follows the
+  phone when the choice is System. In dark the tab bar is "deep glass": nearly solid navy with no
+  glossy gradient and a faint cream lens. Use the variables, not hex
   values, so both modes work; in SVG pass theme colors through `style` (for example
   `style={{ stroke: 'var(--link)' }}`), not presentation attributes. Navy (`--tint`, `--hero`) is the
   main color; coral (`--accent`) is only for small things: unread dots and counts and the logo's
