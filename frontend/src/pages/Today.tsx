@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type ActivityItem, type Project, type Task } from '../api'
-import { Avatar, Empty, I, Spinner, TaskRow, assigneesOf, isDoneFor } from '../components'
+import { Avatar, Empty, I, ProjectIcon, Spinner, TaskRow, assigneesOf, isDoneFor } from '../components'
 import { enablePush, pushPermission } from '../push'
 import { useApp } from '../store'
 import { describeActivity, dueHeadline, dueState, isIOS, isStandalone, timeLabel } from '../util'
@@ -87,23 +87,24 @@ export default function Today() {
 
   return (
     <main className="page today">
-      <div className="top-actions" style={{ justifyContent: 'flex-end' }}>
-        <Link to="/inbox" className="round-btn" aria-label={unread ? `Notifications, ${unread} new` : 'Notifications'}>
-          <I.bell />{unread > 0 && <span className="dot-badge" />}
-        </Link>
-        <Link to="/settings" aria-label="Settings" style={{ marginLeft: 6, display: 'flex' }}><Avatar id={me?.id} name={me?.name} size={32} /></Link>
-      </div>
-
-      <header className="page-head">
-        <div>
+      <header className="today-head">
+        <div className="title-row">
           <h1 className="large-title">Today</h1>
-          <p className="eyebrow" style={{ marginTop: 4 }}>{today.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          <span className="head-btns">
+            <Link to="/inbox" className="round-btn" aria-label={unread ? `Notifications, ${unread} new` : 'Notifications'}>
+              <I.bell />{unread > 0 && <span className="dot-badge" />}
+            </Link>
+            <Link to="/settings" className="round-btn" aria-label="Settings"><I.gear size={22} /></Link>
+          </span>
         </div>
-        {others.length > 0 && (
-          <Link to="/team" className="face-stack" aria-label="Your team">
-            {others.slice(0, 4).map((p) => <span key={p.id} className={online(p.id) ? 'av-on' : undefined}><Avatar id={p.id} name={p.name} size={28} /></span>)}
-          </Link>
-        )}
+        <div className="title-row sub">
+          <p className="eyebrow">{today.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          {others.length > 0 && (
+            <Link to="/team" className="face-stack" aria-label="Your team">
+              {others.slice(0, 4).map((p) => <span key={p.id} className={online(p.id) ? 'av-on' : undefined}><Avatar id={p.id} name={p.name} size={26} /></span>)}
+            </Link>
+          )}
+        </div>
       </header>
 
       {isIOS() && !isStandalone() && (
@@ -144,11 +145,14 @@ export default function Today() {
           <div className="hero-top">
             <span>{dueHeadline(hero.due_at)}</span>
             {projects[hero.project_id] && (
-              <span className="hero-proj"><span className="pdot">{projects[hero.project_id].name.trim()[0]?.toUpperCase()}</span>{projects[hero.project_id].name}</span>
+              <span className="hero-proj"><ProjectIcon project={projects[hero.project_id]} size={16} className="pdot" />{projects[hero.project_id].name}</span>
             )}
           </div>
           <button className="hero-title" onClick={() => open(hero)} dir="auto">{hero.title}</button>
           {dueState(hero.due_at) === 'overdue' ? <p className="hero-clock late-clock">Late</p> : <Countdown iso={hero.due_at} />}
+          {assigneesOf(hero).length <= 1 ? (
+            <p className="hero-solo">{[hero.estimate_hours ? `About ${hero.estimate_hours} h of work` : '', hero.status === 'in_progress' ? 'You started it' : '', hero.checklist_total ? `${hero.checklist_done} of ${hero.checklist_total} steps` : ''].filter(Boolean).join(', ') || 'Just you on this one'}</p>
+          ) : (
           <div className="hero-people">
             {[...assigneesOf(hero)].sort((a, b) => Number(!!hero.parts?.find((x) => x.user_id === b)?.done_at) - Number(!!hero.parts?.find((x) => x.user_id === a)?.done_at)).slice(0, 4).map((id) => {
               const part = hero.parts?.find((x) => x.user_id === id)
@@ -163,6 +167,7 @@ export default function Today() {
               )
             })}
           </div>
+          )}
           <button className="btn white" style={{ width: '100%' }} onClick={() => setStatus(hero, 'done')}>
             {assigneesOf(hero).length > 1 ? 'Mark my part done' : 'Mark done'}
           </button>

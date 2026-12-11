@@ -83,7 +83,7 @@ export default function Projects() {
 
   return (
     <main className="page">
-      <div className="page-head" style={{ marginTop: 44, alignItems: 'center' }}>
+      <div className="page-head" style={{ marginTop: 8, alignItems: 'center' }}>
         <h1 className="large-title">Projects</h1>
         <button className="round-btn" onClick={openCreate} aria-label="New project"><I.plus /></button>
       </div>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api, type Summary, type Task } from '../api'
-import { Avatar, AvatarStack, Empty, I, Spinner, TaskRow, assigneesOf, isDoneFor } from '../components'
+import { Avatar, AvatarStack, Empty, I, ProjectIcon, Spinner, TaskRow, assigneesOf, isDoneFor } from '../components'
 import { useApp } from '../store'
 import { dueLabel, plural } from '../util'
 
@@ -136,7 +136,7 @@ export default function TaskList() {
             <div className="list">
               {tasks.map((t) => (
                 <div key={t.id} className="row late-row">
-                  <span className="pletter" aria-hidden="true">{t.project_name.trim()[0]?.toUpperCase()}</span>
+                  <ProjectIcon project={{ id: t.project_id, name: t.project_name }} size={36} />
                   <button className="grow late-main" onClick={() => open(t)}>
                     <span className="t one-line" dir="auto">{t.title}</span>
                     <span className="s late icon-line">{lateBy(t.due_at)}{assigneesOf(t).length > 0 && <AvatarStack ids={assigneesOf(t)} size={16} doneIds={t.done_ids} />}</span>
@@ -191,7 +191,7 @@ export default function TaskList() {
                 <Avatar id={assigneesOf(t)[0]} name={people[assigneesOf(t)[0] || 0]?.name} size={32} />
                 <span className="grow" style={{ minWidth: 0 }}>
                   <span className="t one-line" style={{ fontWeight: 600 }} dir="auto">{t.title}</span>
-                  <span className="s icon-line"><span className="pdot">{t.project_name.trim()[0]?.toUpperCase()}</span><span className="one-line">{t.project_name}{reviewBy(t) ? `, ${reviewBy(t)}` : ''}</span></span>
+                  <span className="s icon-line"><ProjectIcon project={{ id: t.project_id, name: t.project_name }} size={16} className="pdot" /><span className="one-line">{t.project_name}{reviewBy(t) ? `, ${reviewBy(t)}` : ''}</span></span>
                 </span>
               </button>
               <div className="review-btns">

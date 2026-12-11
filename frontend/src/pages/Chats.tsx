@@ -43,7 +43,7 @@ export default function Chats() {
 
   return (
     <main className="page">
-      <div className="page-head" style={{ marginTop: 44, alignItems: 'center' }}>
+      <div className="page-head" style={{ marginTop: 8, alignItems: 'center' }}>
         <h1 className="large-title">Chats</h1>
       </div>
 
@@ -71,7 +71,7 @@ export default function Chats() {
           <div className="list">
             {shown.map((c) => (
               <Link key={c.project_id} to={`/chats/${c.project_id}`} className="chat-row">
-                <ProjectIcon project={{ name: c.name, thumb_url: c.thumb_url }} size={48} />
+                <ProjectIcon project={{ id: c.project_id, name: c.name, thumb_url: c.thumb_url }} size={48} />
                 <span className="grow">
                   <span className="chat-top"><span className="name one-line">{c.name}</span>{c.last && <span className="s">{stamp(c.last.at)}</span>}</span>
                   <span className="chat-bottom">

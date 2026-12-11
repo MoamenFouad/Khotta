@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type ChecklistItem, type Comment, type Priority, type Status, type Task } from './api'
-import { Avatar, I, Sheet, SheetNav, assigneesOf, isDoneFor, viewStatus } from './components'
+import { Avatar, I, ProjectIcon, Sheet, SheetNav, assigneesOf, isDoneFor, viewStatus } from './components'
 import { useApp } from './store'
 import { STATUSES, STATUS_LABEL, dueHeadline, fromLocalInput, shortAgo, timeLabel, toLocalInput } from './util'
 
@@ -133,7 +133,7 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
         <div className="sheet-view">
           <button className="grabber" onClick={onClose} aria-label="Close" />
           <div className="sv-top">
-            {projectName ? <span className="sv-proj"><span className="pdot">{projectName.trim()[0]?.toUpperCase()}</span>{projectName}</span> : <span />}
+            {projectName ? <span className="sv-proj"><ProjectIcon project={{ id: projectId, name: projectName }} size={18} className="pdot" />{projectName}</span> : <span />}
             <button className="round-btn" style={{ width: 36, height: 36 }} onClick={() => setEditing(true)} aria-label="Edit task"><I.more /></button>
           </div>
           <h1 className="sv-title" dir="auto">{task.title}</h1>

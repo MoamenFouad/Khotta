@@ -41,6 +41,16 @@ export async function enablePush(): Promise<string> {
   return 'Notifications are on'
 }
 
+/** Turn notifications off on this device: forget the subscription here and on the server. */
+export async function disablePush() {
+  if (!pushSupported()) return
+  const reg = await navigator.serviceWorker.getRegistration()
+  const sub = reg && (await reg.pushManager.getSubscription())
+  if (!sub) return
+  await api('/api/push/unsubscribe', { body: { endpoint: sub.endpoint } }).catch(() => {})
+  await sub.unsubscribe().catch(() => {})
+}
+
 export async function isSubscribed() {
   if (!pushSupported() || Notification.permission !== 'granted') return false
   const reg = await navigator.serviceWorker.getRegistration()

@@ -79,6 +79,7 @@ frontend/src/
   api.ts           API types and fetch helper; Rich.tsx renders assistant replies
   useRecorder.ts   mic recording with live transcript snapshots; push.ts for notifications
   theme.ts         Appearance choice (System, Light, Dark)
+  covers.ts        default project covers (SVG, seeded by project id)
 ```
 
 ## How the main features work
@@ -92,9 +93,13 @@ frontend/src/
   values, so both modes work; in SVG pass theme colors through `style` (for example
   `style={{ stroke: 'var(--link)' }}`), not presentation attributes. Navy (`--tint`, `--hero`) is the
   main color; coral (`--accent`) is only for small things: unread dots and counts and the logo's
-  dot, never text. People and projects show a letter on `--sky` until they add a photo. The tab
+  dot, never text. People show a letter on `--sky` until they add a photo. Projects without a photo
+  show a default cover from `covers.ts`: 8 flat, curvy patterns times 8 palettes, picked from the
+  project id (same cover on every phone; projects made one after another always differ).
+  Fixed-width digits (`tabular-nums`) only on the countdown and badges: on all text the font also
+  widens commas and colons. The viewport has `maximum-scale=1` so iPhone doesn't zoom into fields. The tab
   bar is Liquid Glass (`.glass`, a sliding `.lens`): Today, Projects, Chats, Team, plus the mic
-  for Khotta. Settings and the Inbox open from the top of Today. Chats (`pages/Chats.tsx`) lists
+  for Khotta. Today's title row has the bell (Notifications) and a gear (Settings). Chats (`pages/Chats.tsx`) lists
   Khotta pinned, then each project. Write `-webkit-backdrop-filter` before `backdrop-filter`:
   the minifier keeps only the last of the two.
 - **Screens follow the design canvas** ("Khotta UI directions", the NCC2 rows). Shared pieces:

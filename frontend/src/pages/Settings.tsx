@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Me } from '../api'
 import { Avatar, I, uploadPhoto } from '../components'
-import { enablePush, isSubscribed, pushPermission } from '../push'
+import { disablePush, enablePush, isSubscribed, pushPermission } from '../push'
 import { useApp } from '../store'
 import { getTheme, setTheme, type ThemePick } from '../theme'
 import { isIOS, isStandalone } from '../util'
@@ -127,8 +127,11 @@ export default function Settings() {
           ) : (
             <label className="row">
               <span className="grow">{perm === 'denied' ? 'Blocked in iPhone Settings' : 'On for this device'}</span>
-              <input type="checkbox" className="switch" role="switch" checked={subscribed} disabled={perm === 'denied' || subscribed}
-                onChange={() => { if (!subscribed) turnOn() }} />
+              <input type="checkbox" className="switch" role="switch" checked={subscribed} disabled={perm === 'denied'}
+                onChange={async () => {
+                  if (!subscribed) { turnOn(); return }
+                  await disablePush(); setSubscribed(false); toast('Notifications off on this device')
+                }} />
             </label>
           )}
           <label className="row two-line">

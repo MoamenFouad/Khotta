@@ -1300,3 +1300,19 @@ def test_khotta_group_error_is_reported_not_posted(c, team, monkeypatch):
     assert r["khotta"] is None and "busy" in r["khotta_error"]
     msgs = c.get(f"/api/projects/{pid}/chat", headers=H(mo["token"])).json()["messages"]
     assert [m["body"] for m in msgs] == ["@Khotta help"]  # the person's message stays
+
+
+def test_phone_details_and_default_covers():
+    """No zoom on tapping a field, normal spacing around punctuation, and default project covers."""
+    import re
+    from pathlib import Path
+    web = Path(__file__).resolve().parents[2] / "frontend"
+    head = (web / "index.html").read_text(encoding="utf-8")
+    assert "maximum-scale=1" in head  # iPhone zooms into fields under 16 px without it
+    css = (web / "src" / "index.css").read_text(encoding="utf-8")
+    root = css[css.index(":root {"):css.index("}", css.index(":root {"))]
+    assert "tabular-nums" not in root  # set on all text, the font spaces out commas and colons
+    covers = (web / "src" / "covers.ts").read_text(encoding="utf-8")
+    assert len(re.findall(r"^  // \d+\. ", covers, re.M)) == 8 and covers.count("['#") == 8
+    components = (web / "src" / "components.tsx").read_text(encoding="utf-8")
+    assert "projectCover(project.id)" in components  # projects without a photo get their cover

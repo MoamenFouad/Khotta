@@ -42,7 +42,6 @@
   line-height: 1.3;
   color: var(--label);
   background: var(--bg);
-  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   color-scheme: light;
@@ -987,3 +986,18 @@ input.field2[type="datetime-local"] { text-align: left; }
 .gc-k-card .rich ol { list-style: none; padding-left: 0; counter-reset: k; }
 .gc-k-card .rich ol > li { counter-increment: k; position: relative; padding-left: 30px; }
 .gc-k-card .rich ol > li::before { content: counter(k); position: absolute; left: 0; top: 0; width: 20px; height: 20px; border-radius: 6px; background: var(--fill2); color: var(--link); font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+
+/* small project badges with a photo or cover */
+.pdot { overflow: hidden; }
+.pdot img, .ci-photo img, .np-circle img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+.proj-ic.photo, .pdot.photo { box-shadow: none; }
+
+/* Today: title, bell and gear on one row; date and the team underneath */
+.today-head { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.title-row.sub { min-height: 28px; }
+.head-btns { display: flex; align-items: center; gap: 2px; margin-right: -8px; }
+/* Fixed-width digits only where numbers tick (clocks, counts in a column). Set on everything,
+   the font also spaces commas, colons and periods, which looks broken in normal text. */
+.tab-count, .count-badge { font-variant-numeric: tabular-nums; }
+.hero-solo { margin-top: 10px; font-size: 14px; color: #9AA0AD; }

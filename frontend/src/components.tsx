@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Task } from './api'
+import { projectCover } from './covers'
 import { useApp } from './store'
 import { PRIORITY_LABEL, dueState, initials, rowDue } from './util'
 
@@ -47,7 +48,7 @@ export const I = {
     ? sv(size, <path d="M9 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 8a6 6 0 0 1 12 0H3Zm13-8a3 3 0 1 0 0-6v6Zm1 2.2A5 5 0 0 1 21 20h-4.5a7.5 7.5 0 0 0-1.6-5.4 5 5 0 0 1 2.1-.4Z" />, true)
     : sv(size, <path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-5 8a5 5 0 0 1 10 0M16 11a2.5 2.5 0 1 0 0-5M17 14a4 4 0 0 1 3 5" strokeWidth="1.8" />),
   chat: ({ size = 24, fill }: IconProps & { fill?: boolean }) => sv(size, <path d="M5 18.5 4 21.5l3.8-1.3A8.5 8.5 0 1 0 5 18.5Z" strokeWidth="1.8" />, !!fill),
-  gear: ({ size = 24 }: IconProps) => sv(size, <><circle cx="12" cy="12" r="3" /><path d="M19.4 12a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2-1.2L14.5 3h-4l-.4 2.6a7.6 7.6 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z" /></>),
+  gear: ({ size = 24 }: IconProps) => sv(size, <g strokeWidth="1.6"><circle cx="12" cy="12" r="3" /><path d="M19.4 12a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2-1.2L14.5 3h-4l-.4 2.6a7.6 7.6 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z" /></g>),
 }
 
 /** A person: their photo once they add one, otherwise their initials on a soft tint. */
@@ -101,10 +102,10 @@ async function shrinkPhoto(file: File, max = 1600): Promise<Blob> {
 
 /** A project: its photo once someone adds one, otherwise its first letter. */
 export function ProjectIcon({ project, size = 36, className = 'proj-ic' }: {
-  project: { name: string; thumb_url?: string | null }; size?: number; className?: string
+  project: { id?: number; name: string; thumb_url?: string | null }; size?: number; className?: string
 }) {
   const [broken, setBroken] = useState<string | null>(null)
-  const src = project.thumb_url
+  const src = project.thumb_url && broken !== project.thumb_url ? project.thumb_url : project.id ? projectCover(project.id) : null
   const showPhoto = !!src && broken !== src
   return (
     <span className={showPhoto ? `${className} photo` : className} aria-hidden="true"

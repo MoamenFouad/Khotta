@@ -54,7 +54,7 @@ export default function Team() {
 
   return (
     <main className="page">
-      <div className="page-head" style={{ marginTop: 44 }}>
+      <div className="page-head" style={{ marginTop: 8 }}>
         <div>
           <h1 className="large-title">Team</h1>
           <p className="eyebrow" style={{ marginTop: 4 }}>{weekLabel}</p>
