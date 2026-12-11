@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api, type Summary, type Task } from '../api'
-import { AvatarStack, Empty, I, Ring, Spinner, TaskRow, assigneesOf, isDoneFor } from '../components'
+import { Avatar, AvatarStack, Empty, I, Spinner, TaskRow, assigneesOf, isDoneFor } from '../components'
 import { useApp } from '../store'
 import { dueLabel, plural } from '../util'
 
@@ -9,11 +9,11 @@ import { dueLabel, plural } from '../util'
 type ListTask = Task & { project_name: string; project_color: string; my_done_at: string | null }
 type View = 'today' | 'overdue' | 'mine' | 'review'
 
-const PAGES: Record<View, { title: string; color: string }> = {
-  today: { title: 'Due Today', color: '#4A63A8' },
-  overdue: { title: 'Overdue', color: '#E5484D' },
-  mine: { title: 'Assigned to Me', color: '#E8912D' },
-  review: { title: 'Needs Review', color: '#8E6CC0' },
+const PAGES: Record<View, { title: string }> = {
+  today: { title: 'Due today' },
+  overdue: { title: 'Overdue' },
+  mine: { title: 'Assigned to me' },
+  review: { title: 'Needs review' },
 }
 
 function lateBy(iso: string | null) {
@@ -50,7 +50,7 @@ export default function TaskList() {
   const view = (raw && raw in PAGES ? raw : 'mine') as View
   const page = PAGES[view]
   const nav = useNavigate()
-  const { me, toast, refreshTeam } = useApp()
+  const { me, people, toast, refreshTeam } = useApp()
   const [tasks, setTasks] = useState<ListTask[] | null>(null)
   const [doneToday, setDoneToday] = useState<ListTask[]>([])
   const [summary, setSummary] = useState<Summary | null>(null)
@@ -94,81 +94,78 @@ export default function TaskList() {
   }, [tasks])
   const shown = (tasks || []).filter((t) => project === null || t.project_id === project)
 
+  const who = (id: number | null | undefined) => (id === me?.id ? 'you' : (people[id || 0]?.name || 'someone').split(' ')[0])
+  const reviewBy = (t: ListTask) => {
+    const ids = assigneesOf(t)
+    return ids.length ? `from ${ids.length > 1 ? `${who(ids[0])} and ${ids.length - 1} more` : who(ids[0])[0].toUpperCase() + who(ids[0]).slice(1)}` : ''
+  }
+  const sub = !tasks ? '' : view === 'overdue' ? (tasks.length ? 'Move it, finish it, or let Khotta re-plan' : 'Nothing is late. Nice work.')
+    : view === 'review' ? 'In projects where you are an admin'
+    : view === 'today' ? `${doneToday.length} of ${tasks.length + doneToday.length} done today`
+    : `${plural(tasks.length, 'task')}${summary ? `, ${summary.my.due_today} due today` : ''}`
+  const otherNames = (t: ListTask) => assigneesOf(t).filter((id) => id !== me?.id).map((id) => who(id))
+  const replanQ = () => {
+    const names = [...new Set((tasks || []).flatMap(otherNames))]
+    return `These tasks are overdue: ${(tasks || []).map((t) => `"${t.title}" in ${t.project_name}`).join(', ')}. Re-plan them so they fit, move what needs moving to tomorrow${names.length ? ` and tell ${names.join(' and ')}` : ''}.`
+  }
+
   return (
     <main className="page">
-      <div className="topbar">
+      <div className="top-actions">
         <button className="pill-back" onClick={() => nav('/projects')} aria-label="Back to Projects"><I.back /><span>Projects</span></button>
       </div>
-      <h1 className="large-title" style={{ marginTop: -12 }}>{page.title}</h1>
+      <div>
+        <h1 className="large-title">{page.title}</h1>
+        {sub && <p className="eyebrow" style={{ marginTop: 4 }}>{sub}</p>}
+      </div>
 
       {!tasks && <Spinner />}
 
-      {tasks && view === 'today' && (() => {
-        const total = tasks.length + doneToday.length
-        const streak = summary?.my.streak || 0
-        return (
-          <>
-            <div className="list-hero">
-              <Ring value={doneToday.length} total={total || 1} size={84} stroke={9} color={page.color}
-                label={`${doneToday.length} of ${total} done today`} />
-              <div className="hero-text">
-                <b>{total === 0 ? 'Nothing due today' : tasks.length === 0 ? 'All done for today' : `${doneToday.length} of ${total} done`}</b>
-                <span>{total === 0 ? 'Enjoy it, or get ahead on what’s coming up.'
-                  : tasks.length === 0 ? 'Everything due today is finished.' : `${plural(tasks.length, 'task')} left for today`}</span>
-                {streak > 1 && <span className="streak">{streak}-day on-time streak</span>}
-              </div>
-            </div>
-            {tasks.length > 0 && <section className="section"><h2 className="group-header">To do</h2><div className="list">{tasks.map(row)}</div></section>}
-            {doneToday.length > 0 && <section className="section"><h2 className="group-header">Finished today</h2><div className="list">{doneToday.map(row)}</div></section>}
-          </>
-        )
-      })()}
-
-      {tasks && view === 'overdue' && (
+      {tasks && view === 'today' && (
         <>
-          <div className={`list-hero ${tasks.length ? 'warn' : 'good'}`}>
-            <span className="hero-num" style={{ color: tasks.length ? page.color : '#2F9E64' }}>{tasks.length || <I.check size={34} color="#2F9E64" />}</span>
-            <div className="hero-text">
-              <b>{tasks.length ? `${plural(tasks.length, 'task')} overdue` : 'All caught up'}</b>
-              <span>{tasks.length ? `The oldest is ${lateBy(tasks[0].due_at)}. Finish it, or move it to tomorrow if you need more time.`
-                : 'Nothing is late. Nice work.'}</span>
-            </div>
-          </div>
-          <div className="act-list">
-            {tasks.map((t) => (
-              <div key={t.id} className="act-card">
-                <button className="act-main" onClick={() => open(t)}>
-                  <span className="act-title" dir="auto">{t.title}</span>
-                  <span className="act-sub"><i style={{ background: t.project_color }} />{t.project_name} · <b className="late">{lateBy(t.due_at)}</b></span>
-                </button>
-                <AvatarStack ids={assigneesOf(t)} size={26} doneIds={t.done_ids} />
-                <div className="act-btns">
-                  <button disabled={busy === t.id} onClick={() => patch(t, { due_at: tomorrowAt(t.due_at) }, `Moved to ${dueLabel(tomorrowAt(t.due_at))}`)}>Tomorrow</button>
-                  <button className="primary" disabled={busy === t.id} onClick={() => toggle(t)}>
-                    {assigneesOf(t).length > 1 ? 'My Part Done' : 'Done'}
+          {tasks.length > 0 && <section className="section"><p className="lbl">To do</p><div className="list">{tasks.map(row)}</div></section>}
+          {doneToday.length > 0 && <section className="section"><p className="lbl">Finished today</p><div className="list">{doneToday.map(row)}</div></section>}
+          {tasks.length + doneToday.length === 0 && <Empty title="Nothing due today">Enjoy it, or get ahead on what’s coming up.</Empty>}
+        </>
+      )}
+
+      {tasks && view === 'overdue' && tasks.length > 0 && (
+        <>
+          <section className="section">
+            <p className="lbl">Your part is still open</p>
+            <div className="list">
+              {tasks.map((t) => (
+                <div key={t.id} className="row late-row">
+                  <span className="pletter" aria-hidden="true">{t.project_name.trim()[0]?.toUpperCase()}</span>
+                  <button className="grow late-main" onClick={() => open(t)}>
+                    <span className="t one-line" dir="auto">{t.title}</span>
+                    <span className="s late icon-line">{lateBy(t.due_at)}{assigneesOf(t).length > 0 && <AvatarStack ids={assigneesOf(t)} size={16} doneIds={t.done_ids} />}</span>
                   </button>
+                  <button className="btn small" disabled={busy === t.id}
+                    onClick={() => patch(t, { due_at: tomorrowAt(t.due_at) }, `Moved to ${dueLabel(tomorrowAt(t.due_at))}`)}>Tomorrow</button>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
+          </section>
+          <div className="card suggest">
+            <span className="khotta-mark sm32" aria-hidden="true"><i /><i /><i /><b /></span>
+            <span className="grow" style={{ fontSize: 14, lineHeight: '20px' }}>
+              {tasks.length === 1 ? 'Push it to tomorrow' : `Push ${tasks.length === 2 ? 'both' : `all ${tasks.length}`} to tomorrow`}
+              {(() => { const n = [...new Set(tasks.flatMap(otherNames))]; return n.length ? ` and tell ${n.join(' and ')}?` : '?' })()}
+            </span>
+            <button className="btn primary small" onClick={() => nav(`/assistant?q=${encodeURIComponent(replanQ())}`)}>Do it</button>
           </div>
         </>
       )}
 
       {tasks && view === 'mine' && (
         <>
-          <div className="list-hero">
-            <span className="hero-num" style={{ color: page.color }}>{tasks.length}</span>
-            <div className="hero-text">
-              <b>{tasks.length ? `${plural(tasks.length, 'task')} on your plate` : 'Nothing assigned to you'}</b>
-              <span>{summary ? `${summary.my.due_today} due today${summary.my.overdue ? `, ${summary.my.overdue} overdue` : ''}` : ''}</span>
-            </div>
-          </div>
           {projects.length > 1 && (
             <div className="fchips" role="group" aria-label="Filter by project">
               <button className={project === null ? 'on' : ''} aria-pressed={project === null} onClick={() => setProject(null)}>All {tasks.length}</button>
               {projects.map((p) => (
                 <button key={p.id} className={project === p.id ? 'on' : ''} aria-pressed={project === p.id} onClick={() => setProject(p.id)}>
-                  <i style={{ background: p.color }} />{p.name} {p.n}
+                  {p.name} {p.n}
                 </button>
               ))}
             </div>
@@ -177,45 +174,49 @@ export default function TaskList() {
             const items = shown.filter((t) => bucket(t.due_at) === b)
             return items.length ? (
               <section key={b} className="section">
-                <h2 className={`group-header ${b === 'Overdue' ? 'red' : ''}`}>{b}<span>{items.length}</span></h2>
+                <p className={`lbl ${b === 'Overdue' ? 'late' : ''}`}>{b}</p>
                 <div className="list">{items.map(row)}</div>
               </section>
             ) : null
           })}
+          {tasks.length === 0 && <Empty title="You’re free">Ask Khotta to plan something, or pick up an unassigned task.</Empty>}
         </>
       )}
 
       {tasks && view === 'review' && (
         <>
-          <div className="list-hero">
-            <span className="hero-num" style={{ color: page.color }}>{tasks.length}</span>
-            <div className="hero-text">
-              <b>{tasks.length ? `${plural(tasks.length, 'task')} waiting for you` : 'Nothing to review'}</b>
-              <span>{tasks.length ? 'Your team finished these in projects you run. Approve them, or send them back with a comment.'
-                : 'When someone moves a task to Review in a project you run, it shows up here.'}</span>
-            </div>
-          </div>
-          <div className="act-list">
-            {tasks.map((t) => (
-              <div key={t.id} className="act-card">
-                <button className="act-main" onClick={() => open(t)}>
-                  <span className="act-title" dir="auto">{t.title}</span>
-                  <span className="act-sub"><i style={{ background: t.project_color }} />{t.project_name}{t.due_at ? ` · due ${dueLabel(t.due_at)}` : ''}</span>
-                </button>
-                <AvatarStack ids={assigneesOf(t)} size={26} />
-                <div className="act-btns">
-                  <button disabled={busy === t.id} onClick={() => patch(t, { status: 'in_progress' }, 'Sent back')}>Send Back</button>
-                  <button className="primary" disabled={busy === t.id}
-                    onClick={() => patch(t, { status: 'done', ...(assigneesOf(t).length > 1 ? { for_everyone: true } : {}) }, 'Approved')}>Approve</button>
-                </div>
+          {tasks.map((t) => (
+            <div key={t.id} className="card review-card">
+              <button className="review-main" onClick={() => open(t)}>
+                <Avatar id={assigneesOf(t)[0]} name={people[assigneesOf(t)[0] || 0]?.name} size={32} />
+                <span className="grow" style={{ minWidth: 0 }}>
+                  <span className="t one-line" style={{ fontWeight: 600 }} dir="auto">{t.title}</span>
+                  <span className="s icon-line"><span className="pdot">{t.project_name.trim()[0]?.toUpperCase()}</span><span className="one-line">{t.project_name}{reviewBy(t) ? `, ${reviewBy(t)}` : ''}</span></span>
+                </span>
+              </button>
+              <div className="review-btns">
+                <button className="btn" disabled={busy === t.id} onClick={() => patch(t, { status: 'in_progress' }, 'Sent back')}>Send back</button>
+                <button className="btn primary" disabled={busy === t.id}
+                  onClick={() => patch(t, { status: 'done', ...(assigneesOf(t).length > 1 ? { for_everyone: true } : {}) }, 'Approved')}>Approve</button>
               </div>
-            ))}
-          </div>
+            </div>
+          ))}
+          {tasks.length === 0 && <Empty title="Nothing to review">When someone moves a task to Review in a project you run, it shows up here.</Empty>}
+          {doneToday.length > 0 && (
+            <section className="section">
+              <p className="lbl">Finished today</p>
+              <div className="list">
+                {doneToday.map((t) => (
+                  <button key={t.id} className="row" style={{ minHeight: 60, '--inset': '60px' } as React.CSSProperties} onClick={() => open(t)}>
+                    <Avatar id={assigneesOf(t)[0]} name={people[assigneesOf(t)[0] || 0]?.name} size={28} />
+                    <span className="grow"><span className="t one-line" dir="auto">{t.title}</span><span className="s">{t.project_name}</span></span>
+                    <I.check size={16} color="var(--green-text)" />
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
         </>
-      )}
-
-      {tasks && tasks.length === 0 && view === 'mine' && (
-        <Empty title="You’re free">Ask the assistant to plan something, or pick up an unassigned task.</Empty>
       )}
     </main>
   )

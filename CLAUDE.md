@@ -108,6 +108,11 @@ frontend/src/
   the edit form. Sheets use Cancel and Save text buttons. The board has no move buttons: change
   the stage in the task sheet. The timeline is a name column plus bars: navy for no slack,
   muted for the rest, tan for done, red for late. Team uses tonal navy for people in the chart.
+  Notifications: New and Earlier, opening one marks only it read (`POST /api/notifications/{id}/read`),
+  "Mark all read" marks the rest; the face is the teammate whose name starts the title. Settings
+  rows use `.pick` (a plain select with a chevron). New project: photo, name, deadline, people,
+  the idea, then Empty project or Plan it with Khotta (makes the project, then asks Khotta to plan
+  inside it). Overdue offers Tomorrow per task and a "Push to tomorrow" hand-off to Khotta.
 
 - **Assistant.** Every change it proposes becomes a pending action the user approves, unless
   "Apply changes right away" is on. Read tools (like reading a GitHub repo) run immediately.

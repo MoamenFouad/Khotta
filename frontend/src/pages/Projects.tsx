@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type Project, type Summary } from '../api'
-import { AvatarStack, Empty, I, ProjectIcon, Sheet, SheetNav, Spinner } from '../components'
+import { Avatar, AvatarStack, Empty, I, ProjectIcon, Sheet, SheetNav, Spinner, uploadPhoto } from '../components'
 import { useApp } from '../store'
 import { PROJECT_COLORS, daysLeft, dueLabel, fromLocalInput } from '../util'
 
@@ -37,6 +37,9 @@ export default function Projects() {
   const [deadline, setDeadline] = useState('')
   const [color, setColor] = useState(PROJECT_COLORS[0])
   const [members, setMembers] = useState<number[]>([])
+  const [idea, setIdea] = useState('')
+  const [photo, setPhoto] = useState<File | null>(null)
+  const photoUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo])
 
   const load = useCallback(async () => {
     try {
@@ -47,17 +50,24 @@ export default function Projects() {
   useEffect(() => { load() }, [load])
 
   function openCreate() {
-    setName(''); setDeadline(''); setColor(PROJECT_COLORS[(list?.length || 0) % PROJECT_COLORS.length])
+    setName(''); setDeadline(''); setIdea(''); setPhoto(null); setColor(PROJECT_COLORS[(list?.length || 0) % PROJECT_COLORS.length])
     setMembers((team?.people || []).map((p) => p.id).filter((id) => id !== me?.id))
     setCreating(true)
   }
 
-  async function create() {
+  /** Empty project: make it and open it. Plan it with Khotta: make it, then hand the idea to Khotta to plan. */
+  async function create(plan: boolean) {
     if (!name.trim()) { toast('Give the project a name'); return }
+    if (plan && !idea.trim()) { toast('Write the idea so Khotta can plan it'); return }
     try {
-      const p = await api<Project>('/api/projects', { body: { name, deadline: fromLocalInput(deadline), color, member_ids: members } })
+      const p = await api<Project>('/api/projects', { body: { name, deadline: fromLocalInput(deadline), color, member_ids: members, description: idea.trim() } })
+      if (photo) { try { await uploadPhoto(`/api/projects/${p.id}/photo`, photo) } catch (e) { toast((e as Error).message) } }
       setCreating(false)
-      nav(`/projects/${p.id}`)
+      if (plan) {
+        const people = (team?.people || []).filter((x) => members.includes(x.id) || x.id === me?.id).map((x) => x.name.split(' ')[0]).join(', ')
+        const q = `I just made the project "${name.trim()}" (project id ${p.id}, it already exists, so plan inside it). Plan its tasks${deadline ? ` for the deadline ${new Date(deadline).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ''} with ${people}. The idea: ${idea.trim()}`
+        nav(`/assistant?q=${encodeURIComponent(q)}`)
+      } else nav(`/projects/${p.id}`)
     } catch (e) { toast((e as Error).message) }
   }
 
@@ -119,38 +129,46 @@ export default function Projects() {
       </button>
 
       <Sheet open={creating} onClose={() => setCreating(false)}>
-        <SheetNav title="New Project" onCancel={() => setCreating(false)} onDone={create} />
-        <div className="sheet-body">
-          <div className="card" style={{ alignItems: 'center', borderRadius: 12 }}>
-            <span className="proj-ic" style={{ width: 72, height: 72, fontSize: 32, background: color }}>{name.trim()[0]?.toUpperCase() || '?'}</span>
-            <label style={{ width: '100%' }}><span className="sr">Project name</span>
-              <input className="title-input" style={{ textAlign: 'center', background: 'var(--fill)', borderRadius: 10 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name" autoFocus />
-            </label>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-              {PROJECT_COLORS.map((c) => (
-                <button key={c} type="button" aria-label={`Color ${c}`} aria-pressed={c === color} onClick={() => setColor(c)}
-                  style={{ width: 36, height: 36, borderRadius: 18, border: 0, background: c, boxShadow: c === color ? '0 0 0 3px var(--card), 0 0 0 5px #A39A8B' : 'none' }} />
-              ))}
+        <SheetNav title="New project" onCancel={() => setCreating(false)} />
+        <div className="sheet-body np">
+          <label className="np-photo" aria-label="Add a photo">
+            <span className="np-circle">
+              {photoUrl ? <img src={photoUrl} alt="" /> : (name.trim()[0]?.toUpperCase() || '?')}
+              <span className="edit" aria-hidden="true"><I.camera size={14} /></span>
+            </span>
+            <span className="s">{photo ? 'Change photo' : 'Add photo'}</span>
+            <input type="file" accept="image/*" className="sr" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setPhoto(f) }} />
+          </label>
+
+          <label className="np-field"><span className="lbl">Name</span>
+            <input className="field2" value={name} onChange={(e) => setName(e.target.value)} placeholder="Graduation project" autoFocus dir="auto" />
+          </label>
+          <label className="np-field"><span className="lbl">Deadline</span>
+            <input className="field2" type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} aria-label="Deadline" />
+          </label>
+          <div className="np-field"><span className="lbl">People</span>
+            <div className="people-chips">
+              {me && <span className="pchip2 on"><Avatar id={me.id} name={me.name} size={24} />{me.name.split(' ')[0]}</span>}
+              {(team?.people || []).filter((p) => p.id !== me?.id).map((p) => {
+                const on = members.includes(p.id)
+                return (
+                  <button key={p.id} type="button" className={`pchip2 ${on ? 'on' : ''}`} aria-pressed={on}
+                    onClick={() => setMembers((m) => (m.includes(p.id) ? m.filter((x) => x !== p.id) : [...m, p.id]))}>
+                    <Avatar id={p.id} name={p.name} size={24} />{p.name.split(' ')[0]}
+                  </button>
+                )
+              })}
             </div>
           </div>
-          <div className="list">
-            <label className="row"><span className="grow">Deadline</span>
-              <input type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} aria-label="Deadline" />
-            </label>
-          </div>
-          <div className="section" style={{ gap: 6 }}>
-            <h3 className="group-header">People</h3>
-            <div className="list">
-              {(team?.people || []).filter((p) => p.id !== me?.id).map((p) => (
-                <button key={p.id} className="row" role="checkbox" aria-checked={members.includes(p.id)}
-                  onClick={() => setMembers((m) => (m.includes(p.id) ? m.filter((x) => x !== p.id) : [...m, p.id]))}>
-                  <span className="grow">{p.name}</span>
-                  {members.includes(p.id) && <I.check color="var(--link)" />}
-                </button>
-              ))}
-            </div>
-            <p className="footnote">You’ll be the admin. You can make others admins later.</p>
-          </div>
+          <label className="np-field"><span className="lbl">The idea</span>
+            <textarea className="field2 area" rows={3} value={idea} onChange={(e) => setIdea(e.target.value)} dir="auto"
+              placeholder="Smart parking app: ESP32 sensors, a mobile app and a dashboard for the guards" />
+          </label>
+          <div style={{ height: 80 }} />
+        </div>
+        <div className="sv-actions">
+          <button className="btn" onClick={() => create(false)}>Empty project</button>
+          <button className="btn primary" style={{ flex: 1 }} onClick={() => create(true)}>Plan it with Khotta</button>
         </div>
       </Sheet>
     </main>

@@ -1126,3 +1126,20 @@ def test_project_list_counts_late_tasks(c, team):
     c.patch(f"/api/tasks/{done['id']}", headers=H(mo["token"]), json={"status": "done"})
     p = {x["id"]: x for x in c.get("/api/projects", headers=H(mo["token"])).json()}[pid]
     assert p["late_count"] == 1 and p["task_count"] == 3 and p["done_count"] == 1
+
+
+def test_read_one_notification(c, team):
+    mo, ya = team["Mo"], team["Yassin"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Read one", "member_ids": [ya["id"]]}).json()["id"]
+    c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]), json={"title": "For Yassin", "assignee_ids": [ya["id"]]})
+    c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]), json={"title": "Also Yassin", "assignee_ids": [ya["id"]]})
+    box = c.get("/api/notifications", headers=H(ya["token"])).json()
+    unread = [n for n in box["items"] if not n["read"]]
+    assert len(unread) >= 2
+    first = unread[0]["id"]
+    assert c.post(f"/api/notifications/{first}/read", headers=H(ya["token"])).status_code == 200
+    after = c.get("/api/notifications", headers=H(ya["token"])).json()
+    assert after["unread"] == box["unread"] - 1
+    assert next(n for n in after["items"] if n["id"] == first)["read"] is True
+    # Someone else's notification is not yours to read.
+    assert c.post(f"/api/notifications/{first}/read", headers=H(mo["token"])).status_code == 404

@@ -38,6 +38,18 @@ def inbox(user: User = Depends(current_user), db: Session = Depends(get_db)):
     }
 
 
+@router.post("/notifications/{notification_id}/read")
+def read_one(notification_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Opening one notification marks just that one read; "Mark all read" is read-all."""
+    n = db.get(Notification, notification_id)
+    if n is None or n.user_id != user.id:
+        raise HTTPException(404, "Notification not found")
+    if n.read_at is None:
+        n.read_at = utcnow()
+        db.commit()
+    return {"ok": True}
+
+
 @router.post("/notifications/read-all")
 def read_all(user: User = Depends(current_user), db: Session = Depends(get_db)):
     db.execute(update(Notification).where(Notification.user_id == user.id, Notification.read_at.is_(None))

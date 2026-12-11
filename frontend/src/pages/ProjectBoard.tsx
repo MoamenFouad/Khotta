@@ -287,7 +287,7 @@ function ProjectSettings({ open, onClose, data, isAdmin, teamPeople, onChanged, 
   open: boolean; onClose: () => void; data: ProjectDetail; isAdmin: boolean
   teamPeople: { id: number; name: string }[]; onChanged: () => void; onDeleted: () => void
 }) {
-  const { toast, me } = useApp()
+  const { toast, me, people } = useApp()
   const p = data.project
   const [name, setName] = useState(p.name)
   const [deadline, setDeadline] = useState(toLocalInput(p.deadline))
@@ -301,82 +301,85 @@ function ProjectSettings({ open, onClose, data, isAdmin, teamPeople, onChanged, 
 
   return (
     <Sheet open={open} onClose={onClose}>
-      <SheetNav title="Project" onCancel={onClose}
+      <SheetNav title="Project info" onCancel={onClose}
         onDone={isAdmin ? () => run(() => api(`/api/projects/${p.id}`, { method: 'PATCH', body: { name, deadline: fromLocalInput(deadline) } }), 'Saved').then(onClose) : undefined} />
-      <div className="sheet-body">
-        {isAdmin ? (
-          <div className="list">
-            <label style={{ display: 'block', padding: '0 16px' }}><span className="sr">Name</span>
-              <input className="title-input" value={name} onChange={(e) => setName(e.target.value)} dir="auto" />
-            </label>
-            <label className="row"><span className="grow">Deadline</span>
-              <input type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} aria-label="Deadline" />
-            </label>
+      <div className="sheet-body np">
+        <div className="pi-head">
+          <label className="photo-pick" aria-label={p.thumb_url ? 'Change project photo' : 'Add project photo'}>
+            <ProjectIcon project={p} size={72} className="ic" />
+            <span className="edit" aria-hidden="true"><I.camera size={12} /></span>
+            <input type="file" accept="image/*" className="sr" onChange={(e) => {
+              const f = e.target.files?.[0]; e.target.value = ''
+              if (f) run(() => uploadPhoto(`/api/projects/${p.id}/photo`, f), 'Photo updated')
+            }} />
+          </label>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            {isAdmin
+              ? <label><span className="sr">Name</span><input className="pi-name" value={name} onChange={(e) => setName(e.target.value)} dir="auto" /></label>
+              : <h2 className="pi-name" dir="auto">{p.name}</h2>}
+            <p className="s">Anyone in the project can change the photo{p.thumb_url && <>{', or '}<button className="link-btn" style={{ fontSize: 13 }}
+              onClick={() => run(() => api(`/api/projects/${p.id}/photo`, { method: 'DELETE' }), 'Photo removed')}>remove it</button></>}</p>
           </div>
-        ) : <p className="footnote">Only admins can edit the project and manage people.</p>}
-
-        <div className="section" style={{ gap: 6 }}>
-          <h3 className="group-header">Photo</h3>
-          <div className="list">
-            <label className="row link" style={{ '--inset': '72px' } as React.CSSProperties}>
-              <ProjectIcon project={p} size={40} />
-              <span className="grow">{p.thumb_url ? 'Change Photo' : 'Add a Photo'}</span>
-              <input type="file" accept="image/*" className="sr" onChange={(e) => {
-                const f = e.target.files?.[0]; e.target.value = ''
-                if (f) run(() => uploadPhoto(`/api/projects/${p.id}/photo`, f), 'Photo updated')
-              }} />
-            </label>
-            {p.thumb_url && (
-              <button className="row danger" onClick={() => run(() => api(`/api/projects/${p.id}/photo`, { method: 'DELETE' }), 'Photo removed')}>
-                Remove Photo
-              </button>
-            )}
-          </div>
-          <p className="footnote">Anyone in the project can change it. It shows on the project page and in your lists.</p>
         </div>
 
-        <div className="section" style={{ gap: 6 }}>
-          <h3 className="group-header">People</h3>
+        <div className="np-field">
+          <span className="lbl">Deadline</span>
+          {isAdmin
+            ? <input className="field2" type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} aria-label="Deadline" />
+            : <span className="field2 static">{p.deadline ? new Date(p.deadline).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }) : 'No deadline'}</span>}
+        </div>
+
+        <div className="np-field">
+          <span className="lbl">People</span>
           <div className="list">
-            {data.members.map((m) => (
-              <div key={m.id} className="row" style={{ '--inset': '58px' } as React.CSSProperties}>
-                <Avatar id={m.id} name={m.name} size={30} />
-                <span className="grow">{m.name}{m.id === me?.id ? ' (you)' : ''}</span>
-                {isAdmin ? (
-                  <>
-                    <select value={m.role} aria-label={`Role for ${m.name}`}
-                      onChange={(e) => run(() => api(`/api/projects/${p.id}/members`, { method: 'PUT', body: { user_id: m.id, role: e.target.value } }), 'Updated')}>
-                      <option value="admin">Admin</option><option value="member">Member</option>
-                    </select>
-                    {m.id !== me?.id && (
-                      <button className="round-btn gray plain" style={{ width: 32, height: 32 }} aria-label={`Remove ${m.name}`}
-                        onClick={() => confirm(`Remove ${m.name} from this project?`) && run(() => api(`/api/projects/${p.id}/members/${m.id}`, { method: 'DELETE' }), 'Removed')}>
-                        <I.close size={14} />
-                      </button>
-                    )}
-                  </>
-                ) : <span className="value">{m.role === 'admin' ? 'Admin' : 'Member'}</span>}
-              </div>
-            ))}
+            {data.members.map((m) => {
+              const hours = (people[m.id] as { hours?: number } | undefined)?.hours
+              return (
+                <div key={m.id} className="row" style={{ minHeight: 60, '--inset': '64px' } as React.CSSProperties}>
+                  <Avatar id={m.id} name={m.name} size={36} />
+                  <span className="grow" style={{ display: 'flex', flexDirection: 'column' }}>
+                    <span className="t">{m.name.split(' ')[0]}{m.id === me?.id ? ' (you)' : ''}</span>
+                    <span className="s">{m.role === 'admin' ? 'Admin' : 'Member'}{hours ? `, ${Math.round(hours)} h due` : ''}</span>
+                  </span>
+                  {isAdmin && (
+                    <>
+                      <span className="pick">
+                        <select value={m.role} aria-label={`Role for ${m.name}`}
+                          onChange={(e) => run(() => api(`/api/projects/${p.id}/members`, { method: 'PUT', body: { user_id: m.id, role: e.target.value } }), 'Updated')}>
+                          <option value="admin">Admin</option><option value="member">Member</option>
+                        </select>
+                      </span>
+                      {m.id !== me?.id && (
+                        <button className="round-btn" style={{ width: 32, height: 32, color: 'var(--label2)' }} aria-label={`Remove ${m.name}`}
+                          onClick={() => confirm(`Remove ${m.name} from this project?`) && run(() => api(`/api/projects/${p.id}/members/${m.id}`, { method: 'DELETE' }), 'Removed')}>
+                          <I.close size={14} />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              )
+            })}
             {isAdmin && outside.map((x) => (
-              <button key={x.id} className="row link"
+              <button key={x.id} className="row" style={{ color: 'var(--link)' }}
                 onClick={() => run(() => api(`/api/projects/${p.id}/members`, { method: 'PUT', body: { user_id: x.id, role: 'member' } }), `${x.name} added`)}>
-                <I.plus size={20} />Add {x.name}
+                <I.plus size={18} />Add {x.name.split(' ')[0]}
               </button>
             ))}
           </div>
+          {!isAdmin && <p className="footnote">Only admins can rename the project, move the deadline and manage people.</p>}
         </div>
 
         {isAdmin && (
-          <div className="list">
-            <button className="row link" onClick={() => run(() => api(`/api/projects/${p.id}`, {
+          <div className="review-btns" style={{ marginTop: 4 }}>
+            <button className="btn" onClick={() => run(() => api(`/api/projects/${p.id}`, {
               method: 'PATCH', body: { status: p.status === 'active' ? 'archived' : 'active' } }), p.status === 'active' ? 'Project archived' : 'Project restored')}>
-              {p.status === 'active' ? 'Archive Project' : 'Restore Project'}
+              {p.status === 'active' ? 'Archive' : 'Restore'}
             </button>
-            <button className="row danger" onClick={async () => {
+            <button className="btn danger" onClick={async () => {
               if (!confirm(`Delete “${p.name}” and all its tasks? This can’t be undone.`)) return
               try { await api(`/api/projects/${p.id}`, { method: 'DELETE' }); toast('Project deleted'); onDeleted() } catch (e) { toast((e as Error).message) }
-            }}>Delete Project</button>
+            }}>Delete project</button>
           </div>
         )}
       </div>

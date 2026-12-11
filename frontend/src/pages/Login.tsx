@@ -28,42 +28,32 @@ export default function Login() {
     }
   }
 
-  const sep = <div className="hairline" style={{ marginLeft: 16 }} />
-
   return (
     <main className="login">
       <div className="app-icon" aria-hidden="true"><span /><span /><span /><i /></div>
       <div>
-        <h1 className="large-title">Khotta</h1>
-        <p style={{ fontSize: 17, color: 'var(--label2)', marginTop: 4, lineHeight: '23px' }}>Say what needs doing. Khotta splits it across your team and reminds everyone.</p>
+        <h1 className="large-title">Plan with your squad</h1>
+        <p className="login-lede">Send a voice note in Franko. Khotta turns it into tasks, owners and deadlines.</p>
       </div>
 
-      {isIOS() && !isStandalone() && (
-        <div className="banner">On iPhone, tap Share in Safari, then “Add to Home Screen”, and open Khotta from the icon. Notifications only work there.</div>
-      )}
+      <div className="seg tall" role="radiogroup" aria-label="Join or sign in">
+        <button type="button" role="radio" aria-checked={mode === 'register'} className={mode === 'register' ? 'on' : ''} onClick={() => { setMode('register'); setErr('') }}>Join a team</button>
+        <button type="button" role="radio" aria-checked={mode === 'login'} className={mode === 'login' ? 'on' : ''} onClick={() => { setMode('login'); setErr('') }}>Sign in</button>
+      </div>
 
-      <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div className="list">
-          {mode === 'register' && (<>
-            <label><span className="sr">Your name</span><input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name" required /></label>
-            {sep}
-          </>)}
-          <label><span className="sr">Email</span><input className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" autoComplete="email" autoCapitalize="none" required /></label>
-          {sep}
-          <label><span className="sr">Password</span><input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password"
-            autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={6} required /></label>
-          {mode === 'register' && (<>
-            {sep}
-            <label><span className="sr">Team code</span><input className="field" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Team code" autoCapitalize="none" required /></label>
-          </>)}
-        </div>
+      <form onSubmit={submit} className="login-form">
+        {mode === 'register' && <label><span className="sr">Your name</span><input className="field2" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name" required /></label>}
+        <label><span className="sr">Email</span><input className="field2" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" autoComplete="email" autoCapitalize="none" required /></label>
+        <label><span className="sr">Password</span><input className="field2" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password"
+          autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={6} required /></label>
+        {mode === 'register' && <label><span className="sr">Team code</span><input className="field2" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Team code" autoCapitalize="none" required /></label>}
         {err && <p className="form-error" role="alert">{err}</p>}
-        <button className="btn primary wide" style={{ height: 50, borderRadius: 14, fontSize: 17 }} disabled={busy}>{mode === 'login' ? 'Sign In' : 'Create Account'}</button>
+        <button className="btn primary wide" style={{ marginTop: 4 }} disabled={busy}>{mode === 'login' ? 'Sign in' : 'Join the team'}</button>
       </form>
 
-      <button className="text-btn" style={{ alignSelf: 'center' }} onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setErr('') }}>
-        {mode === 'login' ? 'New here? Create an account' : 'Have an account? Sign in'}
-      </button>
+      <p className="s" style={{ textAlign: 'center' }}>
+        {isIOS() && !isStandalone() ? 'In Safari, tap Share, then “Add to Home Screen” to get reminders' : 'Add Khotta to your Home Screen to get reminders'}
+      </p>
     </main>
   )
 }
