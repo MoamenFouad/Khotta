@@ -240,9 +240,9 @@ export function Sheet({ open, onClose, children }: { open: boolean; onClose: () 
 export function SheetNav({ title, onCancel, onDone, doneDisabled }: { title: string; onCancel: () => void; onDone?: () => void; doneDisabled?: boolean }) {
   return (
     <div className="sheet-nav">
-      <button className="round-btn gray plain" onClick={onCancel} aria-label="Cancel"><I.close /></button>
+      <button className="nav-text" onClick={onCancel}>Cancel</button>
       <h2>{title}</h2>
-      {onDone ? <button className="round-btn filled" onClick={onDone} disabled={doneDisabled} aria-label="Save"><I.check /></button> : <span />}
+      {onDone ? <button className="nav-text strong" onClick={onDone} disabled={doneDisabled}>Save</button> : <span />}
     </div>
   )
 }

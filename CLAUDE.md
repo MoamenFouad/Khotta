@@ -71,7 +71,7 @@ backend/tests/test_app.py   all backend tests (pytest)
 frontend/src/
   pages/           Today, Projects, ProjectBoard, Chats, Team, Assistant, Inbox, Settings, Login,
                    TaskList (/tasks/today|overdue|mine|review: the Projects tiles as pages)
-  TaskSheet.tsx    create and edit a task: people picker, dates, checklist, comments, @mentions
+  TaskSheet.tsx    a task: view (progress, steps, comments) and the edit form (people, dates, deps)
   Timeline.tsx     Gantt view with dependencies and critical path
   components.tsx   shared UI: TaskRow, Avatar, AvatarStack, assigneesOf, Sheet
   api.ts           API types and fetch helper; Rich.tsx renders assistant replies
@@ -103,6 +103,11 @@ frontend/src/
   (`rowDue`). Today: Happening now (teammates' activity in the last day), the countdown card for
   your next task with everyone's part, then the rest. The project page reads the timeline for its
   "On track, finishes Wed, 1 day early" card. Projects rows use `late_count` from the API.
+  The task sheet opens as a view (title, one-line summary, stage switch, everyone's part,
+  steps, comments, and Mark my part done / Close for everyone at the bottom); the ⋯ button opens
+  the edit form. Sheets use Cancel and Save text buttons. The board has no move buttons: change
+  the stage in the task sheet. The timeline is a name column plus bars: navy for no slack,
+  muted for the rest, tan for done, red for late. Team uses tonal navy for people in the chart.
 
 - **Assistant.** Every change it proposes becomes a pending action the user approves, unless
   "Apply changes right away" is on. Read tools (like reading a GitHub repo) run immediately.

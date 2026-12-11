@@ -274,7 +274,7 @@ export default function ProjectBoard() {
         </section>
       )}
 
-      <TaskSheet open={sheetOpen} onClose={() => setSheetOpen(false)} projectId={pid} task={sheetTask}
+      <TaskSheet open={sheetOpen} onClose={() => setSheetOpen(false)} projectId={pid} task={sheetTask ? tasks.find((x) => x.id === sheetTask.id) || sheetTask : null} projectName={project.name}
         members={members} tasks={tasks} isAdmin={isAdmin} defaultStatus={current === 'done' ? 'todo' : current} onChanged={() => { load(); refreshTeam() }} />
 
       <ProjectSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} data={data} isAdmin={isAdmin}

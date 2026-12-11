@@ -4,28 +4,9 @@ import { api, type ActivityItem, type Project, type Task } from '../api'
 import { Avatar, Empty, I, Spinner, TaskRow, assigneesOf, isDoneFor } from '../components'
 import { enablePush, pushPermission } from '../push'
 import { useApp } from '../store'
-import { describeActivity, dueState, isIOS, isStandalone, timeLabel } from '../util'
+import { describeActivity, dueHeadline, dueState, isIOS, isStandalone, timeLabel } from '../util'
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const ONLINE_MS = 5 * 60 * 1000
-
-function dayDiff(d: Date) {
-  const a = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-  const n = new Date(); const b = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime()
-  return Math.round((a - b) / 86400000)
-}
-
-/** "Due tonight, 10:59 PM", "Due tomorrow, 2 PM", "Due Mon 14 Dec, 2 PM", "Overdue since 3 PM" */
-function dueHeadline(iso: string) {
-  const d = new Date(iso)
-  const t = timeLabel(d)
-  if (d < new Date()) return dayDiff(d) === 0 ? `Overdue since ${t}` : `Overdue since ${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`
-  const k = dayDiff(d)
-  if (k === 0) return d.getHours() >= 17 ? `Due tonight, ${t}` : `Due today, ${t}`
-  if (k === 1) return `Due tomorrow, ${t}`
-  return `Due ${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}, ${t}`
-}
 
 /** Big countdown: "7:59" with ":12" quieter, or "2d 4h" with " 10m" quieter. */
 function Countdown({ iso }: { iso: string }) {

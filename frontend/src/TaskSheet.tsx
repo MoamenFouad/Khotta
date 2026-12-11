@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type ChecklistItem, type Comment, type Priority, type Status, type Task } from './api'
-import { Avatar, I, Sheet, SheetNav, assigneesOf, viewStatus } from './components'
+import { Avatar, I, Sheet, SheetNav, assigneesOf, isDoneFor, viewStatus } from './components'
 import { useApp } from './store'
-import { STATUSES, STATUS_LABEL, dueLabel, fromLocalInput, shortAgo, toLocalInput } from './util'
+import { STATUSES, STATUS_LABEL, dueHeadline, fromLocalInput, shortAgo, timeLabel, toLocalInput } from './util'
 
 interface Props {
   open: boolean
@@ -13,6 +13,7 @@ interface Props {
   tasks: Task[]
   isAdmin: boolean
   defaultStatus?: Status
+  projectName?: string
   onChanged: () => void
 }
 
@@ -23,8 +24,9 @@ const PRIORITIES: { v: Priority; label: string; aria: string }[] = [
   { v: 'urgent', label: 'Now', aria: 'Urgent' },
 ]
 
-export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAdmin, defaultStatus, onChanged }: Props) {
+export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAdmin, defaultStatus, projectName, onChanged }: Props) {
   const { me, toast } = useApp()
+  const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [status, setStatus] = useState<Status>('todo')
@@ -38,6 +40,7 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
 
   useEffect(() => {
     if (!open) return
+    setEditing(!task)  // a new task opens as a form; an existing one opens as a view
     setTitle(task?.title || '')
     setDescription(task?.description || '')
     setStatus(task ? viewStatus(task, me?.id) : defaultStatus || 'todo')  // a shared task shows your own part
@@ -108,9 +111,85 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
   const who = assignees.length === 0 ? 'Nobody yet' : everyone ? 'Everyone' : assignees.map(firstName).join(', ')
   const step = (d: number) => setHours((h) => { const v = Math.max(0, (h ?? 0) + d); return v === 0 ? null : v })
 
+  async function setStage(s: Status) {
+    if (!task) return
+    setStatus(s)
+    try { await api(`/api/tasks/${task.id}`, { method: 'PATCH', body: { status: s } }); onChanged() } catch (e) { toast((e as Error).message) }
+  }
+
+  if (task && !editing) {
+    const ids = assigneesOf(task)
+    const shared = ids.length > 1
+    const mine = ids.includes(me?.id ?? -1)
+    const doneForMe = isDoneFor(task, me?.id)
+    const each = task.estimate_hours && ids.length ? Math.round((task.estimate_hours / ids.length) * 10) / 10 : null
+    const allOn = members.length > 1 && members.every((m) => ids.includes(m.id))
+    const summary = ids.length === 0 ? 'No one on it yet'
+      : shared ? `${allOn ? 'Everyone submits their own' : `${ids.length} people, each does their part`}${each ? `, ${each} h each` : ''}`
+      : `${firstName(ids[0])}${task.estimate_hours ? `, ${task.estimate_hours} h` : ''}`
+    const order = [...ids].sort((a, b) => Number(!!task.parts.find((x) => x.user_id === b)?.done_at) - Number(!!task.parts.find((x) => x.user_id === a)?.done_at))
+    return (
+      <Sheet open={open} onClose={onClose}>
+        <div className="sheet-view">
+          <button className="grabber" onClick={onClose} aria-label="Close" />
+          <div className="sv-top">
+            {projectName ? <span className="sv-proj"><span className="pdot">{projectName.trim()[0]?.toUpperCase()}</span>{projectName}</span> : <span />}
+            <button className="round-btn" style={{ width: 36, height: 36 }} onClick={() => setEditing(true)} aria-label="Edit task"><I.more /></button>
+          </div>
+          <h1 className="sv-title" dir="auto">{task.title}</h1>
+          <p className="s" style={{ marginTop: 2 }}>{summary}</p>
+          {task.description && <p className="sv-notes" dir="auto">{task.description}</p>}
+
+          <div className="seg tall" role="radiogroup" aria-label="Stage" style={{ marginTop: 14 }}>
+            {(['todo', 'in_progress', 'review', 'done'] as Status[]).map((s) => (
+              <button key={s} role="radio" aria-checked={status === s} className={status === s ? 'on' : ''} onClick={() => setStage(s)}>{STATUS_LABEL[s]}</button>
+            ))}
+          </div>
+
+          <div className="card sv-progress">
+            <div className="row-between" style={{ alignItems: 'baseline' }}>
+              <span className="t" style={{ fontWeight: 600 }}>{shared ? (task.status === 'done' ? 'All done' : `${task.done_ids.length} of ${ids.length} done`) : task.status === 'done' ? 'Done' : STATUS_LABEL[task.status]}</span>
+              <span className="s">{task.due_at ? dueHeadline(task.due_at) : 'No due date'}</span>
+            </div>
+            {ids.length > 0 && (
+              <div className="sv-parts">
+                {order.slice(0, 5).map((id) => {
+                  const part = task.parts.find((x) => x.user_id === id)
+                  const finished = task.status === 'done' || (shared ? !!part?.done_at : false)
+                  const m = members.find((x) => x.id === id)
+                  return (
+                    <div key={id} className="sv-part">
+                      <span className={`bar6 ${finished ? 'done' : id === me?.id ? 'me' : ''}`} />
+                      <span className="who"><Avatar id={id} name={m?.name} size={22} /><span className="n">{firstName(id)}</span></span>
+                      <span className="w">{part?.done_at ? timeLabel(new Date(part.done_at)) : finished ? 'Done' : 'Not yet'}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          <Checklist taskId={task.id} onChanged={onChanged} />
+          <Comments taskId={task.id} members={members} onChanged={onChanged} />
+          <div style={{ height: 96, flex: 'none' }} />
+        </div>
+        {(mine || (isAdmin && shared)) && (
+          <div className="sv-actions">
+            {isAdmin && shared && task.status !== 'done' && <button className="btn" onClick={closeForEveryone}>Close for everyone</button>}
+            {mine && (
+              <button className="btn primary" style={{ flex: 1 }} onClick={() => setStage(doneForMe ? 'todo' : 'done')}>
+                {doneForMe ? (shared ? 'Reopen my part' : 'Mark not done') : shared ? 'Mark my part done' : 'Mark done'}
+              </button>
+            )}
+          </div>
+        )}
+      </Sheet>
+    )
+  }
+
   return (
     <Sheet open={open} onClose={onClose}>
-      <SheetNav title={task ? 'Edit Task' : 'New Task'} onCancel={onClose} onDone={save} doneDisabled={busy} />
+      <SheetNav title={task ? 'Edit task' : 'New task'} onCancel={task ? () => setEditing(false) : onClose} onDone={save} doneDisabled={busy} />
       <div className="sheet-body">
         <div className="list">
           <label style={{ display: 'block', padding: '0 16px' }}>
@@ -206,31 +285,9 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
           </div>
         )}
 
-        {task && task.parts.length > 1 && (
-          <div className="section" style={{ gap: 6 }}>
-            <h3 className="group-header">Progress<span>{task.status === 'done' ? 'All done' : `${task.done_ids.length} of ${task.parts.length} done`}</span></h3>
-            <div className="list">
-              {task.parts.map((p) => {
-                const m = members.find((x) => x.id === p.user_id)
-                const finished = task.status === 'done' || !!p.done_at
-                return (
-                  <div className="row" key={p.user_id}>
-                    <Avatar id={p.user_id} name={m?.name} size={28} />
-                    <span className="grow">{p.user_id === me?.id ? 'You' : (m?.name || 'Someone').split(' ')[0]}</span>
-                    <span className={`value ${finished ? 'part-done' : ''}`}>{p.done_at ? `Done · ${dueLabel(p.done_at)}` : finished ? 'Done' : 'Not done yet'}</span>
-                  </div>
-                )
-              })}
-              {isAdmin && task.status !== 'done' && <button className="row link" onClick={closeForEveryone}>Close for Everyone</button>}
-            </div>
-            <p className="footnote">Each person marks their own part done, and the task finishes when everyone has{isAdmin ? ', or when you close it for everyone' : ''}.</p>
-          </div>
-        )}
-        {task && <Checklist taskId={task.id} onChanged={onChanged} />}
-        {task && <Comments taskId={task.id} members={members} onChanged={onChanged} />}
 
         {canDelete && (
-          <div className="list"><button className="row danger" onClick={remove}>Delete Task</button></div>
+          <div className="list"><button className="row danger" onClick={remove}>Delete task</button></div>
         )}
       </div>
     </Sheet>
@@ -262,7 +319,7 @@ function Checklist({ taskId, onChanged }: { taskId: number; onChanged: () => voi
 
   return (
     <div className="section" style={{ gap: 6 }}>
-      <h3 className="group-header">Checklist{items.length > 0 && <span>{done} of {items.length}</span>}</h3>
+      <p className="lbl">{items.length ? `Steps, ${done} of ${items.length}` : 'Steps'}</p>
       <div className="list">
         {items.map((i) => (
           <div key={i.id} className={`check-item ${i.done ? 'done' : ''}`}>
@@ -335,12 +392,11 @@ function Comments({ taskId, members, onChanged }: { taskId: number; members: { i
 
   return (
     <div className="section" style={{ gap: 6 }}>
-      <h3 className="group-header">Comments{items.length > 0 && <span>{items.length}</span>}</h3>
-      <div className="list">
-        {items.map((c) => (
-          <div key={c.id} className="comment">
-            <Avatar id={c.user_id} name={people[c.user_id || 0]?.name} size={30} />
-            <div className="body">
+      <p className="lbl">Comments</p>
+      {items.map((c) => (
+          <div key={c.id} className="comment2">
+            <Avatar id={c.user_id} name={people[c.user_id || 0]?.name} size={28} />
+            <div className="bubble-c">
               <span className="who"><b>{c.user_id === me?.id ? 'You' : people[c.user_id || 0]?.name || 'Someone'}</b>
                 <span>{shortAgo(c.created_at)}{c.user_id === me?.id && <button className="text-btn red" style={{ fontSize: 13, minHeight: 0, padding: '0 0 0 8px' }} onClick={() => remove(c)}>Delete</button>}</span>
               </span>
@@ -348,6 +404,7 @@ function Comments({ taskId, members, onChanged }: { taskId: number; members: { i
             </div>
           </div>
         ))}
+      <div className="list">
         {mention && matches.length === 0 && (
           <p className="mention-empty">
             No one in this project matches “{mention.query}”. Add teammates in the project’s settings (⋯) to mention them.
@@ -381,7 +438,7 @@ function Comments({ taskId, members, onChanged }: { taskId: number; members: { i
           </button>
         </div>
       </div>
-      <p className="footnote">Type @ to mention someone. They get a notification, and so do the owner and the creator.</p>
+
     </div>
   )
 }

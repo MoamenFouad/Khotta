@@ -43,6 +43,17 @@ export function dueLabel(iso: string | null): string {
   return `${MONTHS[d.getMonth()]} ${d.getDate()}` + t
 }
 
+/** "Due tonight, 10:59 PM", "Due tomorrow, 2 PM", "Due Mon 14 Dec, 2 PM", "Overdue since 3 PM" */
+export function dueHeadline(iso: string) {
+  const d = new Date(iso)
+  const t = timeLabel(d)
+  const k = Math.round((startOfDay(d).getTime() - startOfDay(new Date()).getTime()) / 86400000)
+  if (d < new Date()) return k === 0 ? `Overdue since ${t}` : `Overdue since ${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`
+  if (k === 0) return d.getHours() >= 17 ? `Due tonight, ${t}` : `Due today, ${t}`
+  if (k === 1) return `Due tomorrow, ${t}`
+  return `Due ${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}, ${t}`
+}
+
 /** Compact, for the right edge of a task row: "4 PM" today, "Sat 4 PM" this week, "14 Dec" later. */
 export function rowDue(iso: string | null): string {
   if (!iso) return ''
