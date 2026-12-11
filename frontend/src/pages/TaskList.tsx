@@ -10,10 +10,10 @@ type ListTask = Task & { project_name: string; project_color: string; my_done_at
 type View = 'today' | 'overdue' | 'mine' | 'review'
 
 const PAGES: Record<View, { title: string; color: string }> = {
-  today: { title: 'Due Today', color: '#007AFF' },
-  overdue: { title: 'Overdue', color: '#FF3B30' },
-  mine: { title: 'Assigned to Me', color: '#FF9500' },
-  review: { title: 'Needs Review', color: '#AF52DE' },
+  today: { title: 'Due Today', color: '#4A63A8' },
+  overdue: { title: 'Overdue', color: '#E5484D' },
+  mine: { title: 'Assigned to Me', color: '#E8912D' },
+  review: { title: 'Needs Review', color: '#8E6CC0' },
 }
 
 function lateBy(iso: string | null) {
@@ -127,7 +127,7 @@ export default function TaskList() {
       {tasks && view === 'overdue' && (
         <>
           <div className={`list-hero ${tasks.length ? 'warn' : 'good'}`}>
-            <span className="hero-num" style={{ color: tasks.length ? page.color : '#34C759' }}>{tasks.length || <I.check size={34} color="#34C759" />}</span>
+            <span className="hero-num" style={{ color: tasks.length ? page.color : '#2F9E64' }}>{tasks.length || <I.check size={34} color="#2F9E64" />}</span>
             <div className="hero-text">
               <b>{tasks.length ? `${plural(tasks.length, 'task')} overdue` : 'All caught up'}</b>
               <span>{tasks.length ? `The oldest is ${lateBy(tasks[0].due_at)}. Finish it, or move it to tomorrow if you need more time.`

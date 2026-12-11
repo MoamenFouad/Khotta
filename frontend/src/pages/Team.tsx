@@ -66,7 +66,7 @@ export default function Team() {
 
       {days.length > 0 && (
         <div className="card">
-          <div className="row-between"><h2 style={{ fontSize: 17, fontWeight: 600 }}>Hours due per day</h2><span style={{ fontSize: 13, color: '#6C6C70' }}>Next 7 days</span></div>
+          <div className="row-between"><h2 style={{ fontSize: 17, fontWeight: 600 }}>Hours due per day</h2><span style={{ fontSize: 13, color: 'var(--label2)' }}>Next 7 days</span></div>
           <div className="chart" role="img" aria-label={days.map((d) => `${d.date}: ${Object.values(d.hours).reduce((a, b) => a + b, 0)} hours`).join(', ')}>
             {days.map((d) => (
               <div key={d.date} className="col">
@@ -78,7 +78,7 @@ export default function Team() {
           </div>
           <div className="chart-labels">{days.map((d, i) => <span key={d.date} className={i === 0 ? 'today' : ''}>{DAY[new Date(d.date + 'T12:00').getDay()]}</span>)}</div>
           <div className="legend" style={{ fontSize: 13 }}>{team.people.map((p) => <span key={p.id}><i style={{ background: personColor(p.id), width: 9, height: 9 }} />{p.name.split(' ')[0]}</span>)}</div>
-          <p style={{ fontSize: 13, color: '#6C6C70' }}>Tasks without an estimate count as 1 hour.</p>
+          <p style={{ fontSize: 13, color: 'var(--label2)' }}>Tasks without an estimate count as 1 hour.</p>
         </div>
       )}
 
@@ -92,8 +92,8 @@ export default function Team() {
               <div key={p.id} className="person">
                 <Avatar id={p.id} name={p.name} size={44} />
                 <div className="info">
-                  <div className="row-between"><span>{p.name}{p.id === me?.id && <span style={{ color: '#6C6C70' }}> (you)</span>}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{p.open} open</span></div>
-                  <div className="bar"><i style={{ width: `${(p.open / max) * 100}%`, background: heavy ? '#FF9500' : '#007AFF' }} /></div>
+                  <div className="row-between"><span>{p.name}{p.id === me?.id && <span style={{ color: 'var(--label2)' }}> (you)</span>}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{p.open} open</span></div>
+                  <div className="bar"><i style={{ width: `${(p.open / max) * 100}%`, background: heavy ? '#E8912D' : '#4A63A8' }} /></div>
                   <span className={`line2 ${heavy || p.overdue ? 'warn' : ''}`}>{heavy ? 'More than the others. ' : ''}{bits.join(', ') || (p.open ? 'On track' : 'Free')}{quietFor(p.last_active, p.open)}</span>
                 </div>
                 {p.roast_ok && p.open > 0 && (

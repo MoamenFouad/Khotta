@@ -123,15 +123,15 @@ export default function ProjectBoard() {
 
       <div className="tiles">
         <div className="tile">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#34C759" /><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#2F9E64" /><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
           <span className="num">{counts[4].n}</span><span className="cap">Done</span>
         </div>
         <div className="tile">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#FF9500" /><path d="M12 7v5l3 2" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" /></svg>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#E8912D" /><path d="M12 7v5l3 2" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" /></svg>
           <span className="num">{counts[2].n}</span><span className="cap">In progress</span>
         </div>
         <div className="tile">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#FF3B30" /><path d="M12 7v6M12 16.5v.5" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" /></svg>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#E5484D" /><path d="M12 7v6M12 16.5v.5" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" /></svg>
           <span className="num">{overdue}</span><span className="cap">Overdue</span>
         </div>
       </div>
@@ -139,7 +139,7 @@ export default function ProjectBoard() {
       <div className="card" style={{ borderRadius: 14 }}>
         <div className="row-between">
           <span style={{ fontWeight: 600 }}>{project.deadline ? `Deadline ${shortDate(project.deadline)}` : 'No deadline'}</span>
-          {left !== null && <span style={{ fontSize: 15, fontWeight: 600, color: left <= 3 ? '#D70015' : '#6C6C70' }}>
+          {left !== null && <span style={{ fontSize: 15, fontWeight: 600, color: left <= 3 ? 'var(--red-text)' : 'var(--label2)' }}>
             {left < 0 ? 'Passed' : left === 0 ? 'Today' : `${left} ${left === 1 ? 'day' : 'days'} left`}</span>}
         </div>
         <div className="stack-bar" role="img" aria-label={counts.map((c) => `${c.n} ${STATUS_LABEL[c.s]}`).join(', ')}>
@@ -217,7 +217,7 @@ export default function ProjectBoard() {
           {byStage[current].length === 0 && <p className="empty-row">Nothing in {STATUS_LABEL[current]}{mineOnly ? ' for you' : ''}.</p>}
           {current !== 'done' && (
             <button className="row link" onClick={() => openTask(null)} style={{ minHeight: 48 }}>
-              <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#0066DB" /><path d="M12 7v10M7 12h10" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" /></svg>
+              <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#4A63A8" /><path d="M12 7v10M7 12h10" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" /></svg>
               New Task
             </button>
           )}
@@ -229,10 +229,10 @@ export default function ProjectBoard() {
             <div className="list icons">
               {waiting.map((t) => (
                 <button key={t.id} className="row" style={{ padding: '10px 16px' }} onClick={() => openTask(t)}>
-                  <span className="row-icon" style={{ width: 28, height: 28, background: '#AF52DE' }}><I.lock size={16} /></span>
+                  <span className="row-icon" style={{ width: 28, height: 28, background: '#8E6CC0' }}><I.lock size={16} /></span>
                   <span className="grow" style={{ display: 'flex', flexDirection: 'column' }}>
                     <span dir="auto">{t.title}</span>
-                    <span style={{ fontSize: 15, color: '#6C6C70' }}>Starts when {t.depends_on.map(titleOf).filter(Boolean).join(' and ')} {t.depends_on.length > 1 ? 'are' : 'is'} done</span>
+                    <span style={{ fontSize: 15, color: 'var(--label2)' }}>Starts when {t.depends_on.map(titleOf).filter(Boolean).join(' and ')} {t.depends_on.length > 1 ? 'are' : 'is'} done</span>
                   </span>
                   <AvatarStack ids={assigneesOf(t)} size={28} doneIds={t.status === 'done' ? [] : t.done_ids} />
                 </button>
@@ -248,9 +248,9 @@ export default function ProjectBoard() {
           <div className="card" style={{ borderRadius: 12, gap: 12 }}>
             {acts.slice(0, 5).map((a) => (
               <div key={a.id} style={{ display: 'flex', gap: 10, fontSize: 15, lineHeight: '20px' }}>
-                <span style={{ flex: 'none', width: 8, height: 8, marginTop: 6, borderRadius: 4, background: a.action === 'task_moved' ? STATUS_COLOR[(a.detail.split('->')[1] as Status)] || '#C7C7CC' : '#5856D6' }} />
+                <span style={{ flex: 'none', width: 8, height: 8, marginTop: 6, borderRadius: 4, background: a.action === 'task_moved' ? STATUS_COLOR[(a.detail.split('->')[1] as Status)] || '#A39A8B' : '#4A63A8' }} />
                 <span style={{ flex: 1 }} dir="auto">{actText(a)}</span>
-                <span style={{ fontSize: 13, color: '#6C6C70' }}>{shortAgo(a.created_at)}</span>
+                <span style={{ fontSize: 13, color: 'var(--label2)' }}>{shortAgo(a.created_at)}</span>
               </div>
             ))}
           </div>
@@ -356,7 +356,7 @@ function Brief({ text }: { text: string }) {
   return (
     <div className="card brief">
       <button className="brief-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="row-icon" style={{ width: 26, height: 26, borderRadius: 7, background: '#5856D6' }}><I.sparkle size={15} color="#fff" /></span>
+        <span className="row-icon" style={{ width: 26, height: 26, borderRadius: 7, background: 'var(--hero)' }}><I.sparkle size={15} color="#fff" /></span>
         <span style={{ flex: 1, textAlign: 'left' }}>
           <b>Project brief</b>
           {!open && goal && <span className="brief-goal" dir="auto">{goal}</span>}

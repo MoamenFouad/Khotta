@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, type Me } from '../api'
-import { Avatar } from '../components'
+import { Avatar, I } from '../components'
 import { enablePush, isSubscribed, pushPermission } from '../push'
 import { useApp } from '../store'
 import { isIOS, isStandalone } from '../util'
@@ -65,7 +66,8 @@ export default function Settings() {
 
   return (
     <main className="page">
-      <h1 className="large-title" style={{ marginTop: 44 }}>Settings</h1>
+      <div className="topbar"><Link to="/" className="pill-back"><I.back /><span>Today</span></Link></div>
+      <h1 className="large-title">Settings</h1>
 
       <div className="list">
         <div className="row" style={{ padding: '12px 16px' }}>
@@ -75,7 +77,7 @@ export default function Settings() {
               <input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== me.name && patch({ name })}
                 style={{ border: 0, padding: 0, fontSize: 20, fontWeight: 600, background: 'transparent', outline: 'none', width: '100%' }} />
             </label>
-            <span style={{ fontSize: 15, color: '#6C6C70' }}>{me.email}</span>
+            <span style={{ fontSize: 15, color: 'var(--label2)' }}>{me.email}</span>
           </span>
         </div>
       </div>
@@ -139,7 +141,7 @@ export default function Settings() {
         <h3 className="group-header">Notifications</h3>
         <div className="list">
           {isIOS() && !isStandalone() ? (
-            <p className="row" style={{ color: '#6C6C70', fontSize: 15, padding: '12px 16px' }}>Open Khotta from its Home Screen icon to turn on notifications.</p>
+            <p className="row" style={{ color: 'var(--label2)', fontSize: 15, padding: '12px 16px' }}>Open Khotta from its Home Screen icon to turn on notifications.</p>
           ) : subscribed ? (
             <>
               <div className="row"><span className="grow">On for this device</span><span className="value">✓</span></div>
@@ -235,7 +237,7 @@ function AIConnector() {
       <h3 className="group-header">AI connector</h3>
       <div className="list icons">
         <div className="row">
-          <span className="row-icon" style={{ background: '#5856D6' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0V7ZM12 17v5" /></svg></span>
+          <span className="row-icon" style={{ background: 'var(--hero)' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0V7ZM12 17v5" /></svg></span>
           <span className="grow">AI connector</span>
           <span className="value">{connected ? 'Link made' : 'Off'}</span>
         </div>

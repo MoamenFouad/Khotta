@@ -16,6 +16,8 @@ deadlines and dependencies, then reminds everyone with push notifications.
   Code then does the scheduling: owners balanced by track and workload, about 4 focused hours
   a day each, dependencies respected, and a buffer before the deadline (or longer days, or an
   honest "this doesn't fit"). The design is saved on the project as its brief.
+- **Looks like it belongs on your phone.** Navy, cream and a little coral, light and dark mode
+  that follow the phone, and a Liquid Glass tab bar: Today, Projects, Chats, Team and the mic.
 - **Roasts 🔥 (coming soon).** Opt-in roasts in Egyptian Franko when someone goes quiet with tasks
   due. Built but paused: Settings shows "Coming soon". Set `ROASTS_ENABLED=true` to turn them back on.
 - **Claude as the brain (optional).** Add `ANTHROPIC_API_KEY` in Render's Environment and the
@@ -98,7 +100,7 @@ Push notifications and the microphone need HTTPS on a phone, so test those on th
    - every 14 min: `https://<your-app>.onrender.com/api/health` (keeps the free service awake
      without waking the database)
 6. **On each iPhone:** open the URL in Safari → Share → Add to Home Screen → open it from the
-   icon → sign up with the invite code → Settings → turn on notifications.
+   icon → sign up with the invite code → tap your photo on Today → turn on notifications.
 
 The first person to sign up with `INVITE_CODE` creates the team; everyone after joins it.
 
@@ -116,7 +118,7 @@ backend/app/
   scheduler.py     reminders, deadlines, morning brief, regular reminders (idempotent)
   routers/mcp.py   the AI connector (MCP server)
 frontend/src/
-  pages/           Today, Projects, ProjectBoard, Team, Assistant, Inbox, Settings
+  pages/           Today, Projects, ProjectBoard, Chats, Team, Assistant, Inbox, Settings
   TaskSheet.tsx    task editor with the people picker
   useRecorder.ts   mic recording + live transcript
   push.ts          service worker + push subscription

@@ -39,7 +39,7 @@ tasks, sets owners, deadlines and dependencies, and reminds everyone with push n
 | AI | Groq free tier through an OpenAI-compatible API: `openai/gpt-oss-120b` (chat and planning), a Qwen model as fallback, Whisper large v3 and turbo for speech |
 | Optional AI | Claude (`ANTHROPIC_API_KEY`): Haiku for quick replies, Sonnet for planning; Groq stays as backup and for speech |
 | Push | Web Push with VAPID (`pywebpush`), service worker `frontend/public/sw.js` |
-| Web app | React 19, Vite, TypeScript, iOS-style design, installable PWA |
+| Web app | React 19, Vite, TypeScript, installable PWA. Look: navy, cream and a little coral, Schibsted Grotesk, light and dark follow the phone |
 | Hosting | One Docker service on Render free (Frankfurt), API serves the built PWA. `render.yaml` |
 | Scheduler | cron-job.org calls `/api/cron/tick?secret=<CRON_SECRET>` every 30 min and `/api/health` every 14 min to keep it awake |
 | CI | `.github/workflows/ci.yml`: backend tests and frontend build on every push |
@@ -68,7 +68,7 @@ backend/app/
   routers/         auth_routes, projects, team, assistant, notifications, mcp (AI connector)
 backend/tests/test_app.py   all backend tests (pytest)
 frontend/src/
-  pages/           Today, Projects, ProjectBoard, Team, Assistant, Inbox, Settings, Login,
+  pages/           Today, Projects, ProjectBoard, Chats, Team, Assistant, Inbox, Settings, Login,
                    TaskList (/tasks/today|overdue|mine|review: the Projects tiles as pages)
   TaskSheet.tsx    create and edit a task: people picker, dates, checklist, comments, @mentions
   Timeline.tsx     Gantt view with dependencies and critical path
@@ -78,6 +78,17 @@ frontend/src/
 ```
 
 ## How the main features work
+
+- **Look and navigation.** All colors are CSS variables at the top of `frontend/src/index.css`
+  (`:root` for light, a `prefers-color-scheme: dark` block for dark). Use the variables, not hex
+  values, so both modes work; in SVG pass theme colors through `style` (for example
+  `style={{ stroke: 'var(--link)' }}`), not presentation attributes. Navy (`--tint`, `--hero`) is the
+  main color; coral (`--accent`) is only for small things: unread dots and counts and the logo's
+  dot, never text. People and projects show a letter on `--sky` until they add a photo. The tab
+  bar is Liquid Glass (`.glass`, a sliding `.lens`): Today, Projects, Chats, Team, plus the mic
+  for Khotta. Settings and the Inbox open from the top of Today. Chats (`pages/Chats.tsx`) lists
+  Khotta pinned, then each project. Write `-webkit-backdrop-filter` before `backdrop-filter`:
+  the minifier keeps only the last of the two.
 
 - **Assistant.** Every change it proposes becomes a pending action the user approves, unless
   "Apply changes right away" is on. Read tools (like reading a GitHub repo) run immediately.

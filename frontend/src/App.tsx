@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { I, Spinner } from './components'
 import Assistant from './pages/Assistant'
+import Chats from './pages/Chats'
 import Inbox from './pages/Inbox'
 import Login from './pages/Login'
 import ProjectBoard from './pages/ProjectBoard'
@@ -12,19 +13,29 @@ import Team from './pages/Team'
 import Today from './pages/Today'
 import { AppProvider, useApp } from './store'
 
+/** Liquid Glass tab bar: Today, Projects, Chats, Team, and the mic for Khotta. Settings opens from your photo on Today. */
 function TabBar() {
   const loc = useLocation()
   if (loc.pathname.startsWith('/assistant')) return null
-  const is = (p: string) => (p === '/' ? loc.pathname === '/' : loc.pathname.startsWith(p))
+  const is = (p: string) => (p === '/' ? loc.pathname === '/' || loc.pathname === '/inbox' || loc.pathname === '/settings' : loc.pathname.startsWith(p))
+  const tabs = [
+    { to: '/', label: 'Today', on: is('/'), icon: (on: boolean) => <I.today fill={on} /> },
+    { to: '/projects', label: 'Projects', on: is('/projects') || is('/tasks'), icon: (on: boolean) => <I.folder fill={on} /> },
+    { to: '/chats', label: 'Chats', on: is('/chats'), icon: (on: boolean) => <I.chat fill={on} /> },
+    { to: '/team', label: 'Team', on: is('/team'), icon: (on: boolean) => <I.team fill={on} /> },
+  ]
+  const idx = Math.max(0, tabs.findIndex((t) => t.on))
   return (
     <div className="tabbar-wrap">
-      <nav className="tabbar" aria-label="Main">
-        <NavLink to="/" end className={is('/') ? 'active' : ''}><I.today fill={is('/')} />Today</NavLink>
-        <NavLink to="/projects" className={is('/projects') || is('/tasks') ? 'active' : ''}><I.folder fill={is('/projects') || is('/tasks')} />Projects</NavLink>
-        <NavLink to="/team" className={is('/team') ? 'active' : ''}><I.team fill={is('/team')} />Team</NavLink>
-        <NavLink to="/settings" className={is('/settings') ? 'active' : ''}><I.gear />Settings</NavLink>
+      <nav className="tabbar glass" aria-label="Main">
+        <span className="lens" aria-hidden="true" style={{ transform: `translateX(${idx * 100}%)` }} />
+        {tabs.map((t) => (
+          <NavLink key={t.to} to={t.to} end={t.to === '/'} className={t.on ? 'active' : ''} aria-current={t.on ? 'page' : undefined}>
+            {t.icon(t.on)}{t.label}
+          </NavLink>
+        ))}
       </nav>
-      <Link to="/assistant" className="mic-fab" aria-label="Talk to the assistant"><I.mic /></Link>
+      <Link to="/assistant" className="mic-fab glass" aria-label="Talk to Khotta"><I.mic /></Link>
     </div>
   )
 }
@@ -58,6 +69,7 @@ function Shell() {
             <Route path="/projects/:id" element={<ProjectBoard />} />
             <Route path="/tasks/:view" element={<TaskList />} />
             <Route path="/team" element={<Team />} />
+            <Route path="/chats" element={<Chats />} />
             <Route path="/assistant" element={<Assistant />} />
             <Route path="/inbox" element={<Inbox />} />
             <Route path="/settings" element={<Settings />} />

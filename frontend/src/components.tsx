@@ -3,19 +3,19 @@ import type { Task } from './api'
 import { useApp } from './store'
 import { PRIORITY_LABEL, dueLabel, dueState, initials } from './util'
 
-const AVATAR_TONES = ['#34C759', '#5856D6', '#C93400', '#007AFF', '#AF52DE', '#FF9500']
+const AVATAR_TONES = ['#2F9E64', '#4A63A8', '#C9822B', '#B4546A', '#8E6CC0', '#3D8EA0']
 export const personColor = (id: number) => AVATAR_TONES[(Math.max(id, 1) - 1) % AVATAR_TONES.length]
 
 /* ---------- icons (stroke SVG, SF Symbols in spirit) ---------- */
 type IconProps = { size?: number; color?: string }
 const sv = (size: number, children: ReactNode, fill = false, color = 'currentColor') => (
-  <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true"
-    fill={fill ? color : 'none'} stroke={fill ? 'none' : color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+  <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" style={color === 'currentColor' ? undefined : { color }}
+    fill={fill ? 'currentColor' : 'none'} stroke={fill ? 'none' : 'currentColor'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
 )
 export const I = {
   back: ({ size = 22 }: IconProps) => sv(size, <path d="M15 5l-7 7 7 7" strokeWidth="2.4" />),
-  chev: ({ size = 13 }: IconProps) => sv(size, <path d="M9 5l7 7-7 7" strokeWidth="2.8" />, false, '#C7C7CC'),
-  updown: ({ size = 13 }: IconProps) => sv(size, <path d="M8 9l4-4 4 4M8 15l4 4 4-4" strokeWidth="2.6" />, false, '#C7C7CC'),
+  chev: ({ size = 13 }: IconProps) => sv(size, <path d="M9 5l7 7-7 7" strokeWidth="2.8" />, false, '#A39A8B'),
+  updown: ({ size = 13 }: IconProps) => sv(size, <path d="M8 9l4-4 4 4M8 15l4 4 4-4" strokeWidth="2.6" />, false, '#A39A8B'),
   close: ({ size = 18 }: IconProps) => sv(size, <path d="M6 6l12 12M18 6L6 18" strokeWidth="2.4" />),
   check: ({ size = 20, color }: IconProps) => sv(size, <path d="M5 12l5 5 9-10" strokeWidth="2.6" />, false, color),
   plus: ({ size = 22 }: IconProps) => sv(size, <path d="M12 5v14M5 12h14" strokeWidth="2.4" />),
@@ -25,9 +25,9 @@ export const I = {
   trash: ({ size = 20 }: IconProps) => sv(size, <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />),
   mic: ({ size = 26, color }: IconProps) => sv(size, <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" />, true, color),
   sparkle: ({ size = 18, color = '#fff' }: IconProps) => sv(size, <path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2Zm6 12 .9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9L18 14Z" />, true, color),
-  flag: ({ size = 18, color = '#FF9500' }: IconProps) => sv(size, <path d="M5 3h2v18H5zM7 4h11l-2.5 4L18 12H7z" />, true, color),
+  flag: ({ size = 18, color = '#E8912D' }: IconProps) => sv(size, <path d="M5 3h2v18H5zM7 4h11l-2.5 4L18 12H7z" />, true, color),
   lock: ({ size = 12 }: IconProps) => sv(size, <path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z" strokeWidth="2.4" />),
-  flame: ({ size = 15 }: IconProps) => sv(size, <path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5Z" />, true, '#FF9500'),
+  flame: ({ size = 15 }: IconProps) => sv(size, <path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5Z" />, true, '#E8912D'),
   play: ({ size = 16 }: IconProps) => sv(size, <path d="M7 4v16l13-8z" />, true),
   share: ({ size = 20 }: IconProps) => sv(size, <path d="M12 3v12M7 8l5-5 5 5M5 13v7h14v-7" />),
   personAdd: ({ size = 22 }: IconProps) => sv(size, <path d="M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 9a6 6 0 0 1 12 0M19 8v6M16 11h6" />),
@@ -38,6 +38,7 @@ export const I = {
   team: ({ size = 24, fill }: IconProps & { fill?: boolean }) => fill
     ? sv(size, <path d="M9 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 8a6 6 0 0 1 12 0H3Zm13-8a3 3 0 1 0 0-6v6Zm1 2.2A5 5 0 0 1 21 20h-4.5a7.5 7.5 0 0 0-1.6-5.4 5 5 0 0 1 2.1-.4Z" />, true)
     : sv(size, <path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-5 8a5 5 0 0 1 10 0M16 11a2.5 2.5 0 1 0 0-5M17 14a4 4 0 0 1 3 5" strokeWidth="1.8" />),
+  chat: ({ size = 24, fill }: IconProps & { fill?: boolean }) => sv(size, <path d="M5 18.5 4 21.5l3.8-1.3A8.5 8.5 0 1 0 5 18.5Z" strokeWidth="1.8" />, !!fill),
   gear: ({ size = 24 }: IconProps) => sv(size, <><circle cx="12" cy="12" r="3" /><path d="M19.4 12a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2-1.2L14.5 3h-4l-.4 2.6a7.6 7.6 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z" /></>),
 }
 
@@ -47,7 +48,7 @@ export function Avatar({ id, name, size = 30 }: { id?: number | null; name?: str
   }
   return (
     <span className="avatar" title={name} aria-label={name}
-      style={{ width: size, height: size, background: personColor(id), fontSize: size * 0.38 }}>
+      style={{ width: size, height: size, fontSize: size * 0.4 }}>
       {initials(name)}
     </span>
   )
@@ -81,7 +82,7 @@ export function AvatarStack({ ids, size = 30, max = 3, doneIds = [] }: { ids: nu
   )
 }
 
-export function Ring({ value, total, size = 30, color = '#007AFF', stroke = 4, label }: {
+export function Ring({ value, total, size = 30, color = 'var(--link)', stroke = 4, label }: {
   value: number; total: number; size?: number; color?: string; stroke?: number; label?: string
 }) {
   const r = (size - stroke) / 2
@@ -89,8 +90,8 @@ export function Ring({ value, total, size = 30, color = '#007AFF', stroke = 4, l
   const pct = total ? Math.min(1, value / total) : 0
   return (
     <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img" aria-label={label || `${Math.round(pct * 100)}% done`}>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#E5E5EA" strokeWidth={stroke} />
-      {pct > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" style={{ stroke: 'var(--track)' }} strokeWidth={stroke} />
+      {pct > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" style={{ stroke: color }} strokeWidth={stroke} strokeLinecap="round"
         // Round caps add half a stroke at each end, so trim the arc to keep its length true to the value.
         strokeDasharray={pct >= 1 ? `${c} ${c}` : `${Math.max(0.01, c * pct - stroke)} ${c}`}
         strokeDashoffset={pct >= 1 ? 0 : -stroke / 2} transform={`rotate(-90 ${size / 2} ${size / 2})`} />}
@@ -151,7 +152,7 @@ export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blo
       </button>
       {showAssignee ? <AvatarStack ids={assigneesOf(task)} size={30} doneIds={task.status === 'done' ? [] : task.done_ids} />
         : hot && !done && <span className="flag" role="img" aria-label={`${PRIORITY_LABEL[task.priority]} priority`}>
-          <I.flag color={task.priority === 'urgent' ? '#FF3B30' : '#FF9500'} /></span>}
+          <I.flag color={task.priority === 'urgent' ? '#E5484D' : '#E8912D'} /></span>}
     </div>
   )
 }

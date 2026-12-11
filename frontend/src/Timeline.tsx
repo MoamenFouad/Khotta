@@ -60,8 +60,8 @@ export function Timeline({ projectId, projectName, version, mineOnly, onOpen }: 
     // A shared task shows each person's colour side by side.
     const base = ids.length > 1
       ? `linear-gradient(90deg, ${ids.map((id, i) => `${personColor(id)} ${(i * 100) / ids.length}% ${((i + 1) * 100) / ids.length}%`).join(', ')})`
-      : ids.length ? personColor(ids[0]) : '#8E8E93'
-    const bg = t.status === 'done' ? '#E5F6EA' : t.late ? '#FF3B30' : base
+      : ids.length ? personColor(ids[0]) : '#8A93A8'
+    const bg = t.status === 'done' ? 'rgba(47,158,100,0.18)' : t.late ? '#E5484D' : base
     return { left, width: w, top: HEAD + (rowOf.get(t.id) || 0) * ROW + 6, background: bg }
   }
 
@@ -109,7 +109,7 @@ export function Timeline({ projectId, projectName, version, mineOnly, onOpen }: 
                   const mid = Math.max(x1 + 6, Math.min(x2 - 6, x1 + 10))
                   const crit = t.critical && dep.critical
                   return <path key={`${d}-${t.id}`} d={`M${x1} ${y1} H${mid} V${y2} H${x2}`} fill="none"
-                    stroke={crit ? '#1C1C1E' : '#AEAEB2'} strokeWidth={crit ? 1.6 : 1.2} />
+                    style={{ stroke: crit ? 'var(--label)' : 'var(--gray3)' }} strokeWidth={crit ? 1.6 : 1.2} />
                 }))}
               </svg>
 
@@ -124,7 +124,7 @@ export function Timeline({ projectId, projectName, version, mineOnly, onOpen }: 
                     style={{ left: st.left, width: st.width, top: st.top, background: st.background }}
                     onClick={() => onOpen(t.id)}
                     aria-label={`${t.title}${assigneesOf(t).length ? `, ${assigneesOf(t).map((id) => (people[id]?.name || '').split(' ')[0]).join(' and ')}` : ''}, ${done ? 'done' : t.late ? 'overdue' : t.at_risk ? 'at risk' : ''}${t.critical ? ', on the critical path' : ''}`}>
-                    {done ? <I.check size={14} color="#248A3D" /> : inside && <span dir="auto">{t.title}</span>}
+                    {done ? <I.check size={14} color="#2F9E64" /> : inside && <span dir="auto">{t.title}</span>}
                     {!inside && !done && <span className="tl-out" dir="auto">{t.title}{t.late ? ' · overdue' : t.at_risk ? ' · at risk' : ''}</span>}
                     {done && <span className="tl-out done" dir="auto">{t.title}</span>}
                     {inside && (t.late || t.at_risk) && <span className="tl-flag">{t.late ? 'late' : 'risk'}</span>}
@@ -144,7 +144,7 @@ export function Timeline({ projectId, projectName, version, mineOnly, onOpen }: 
 
       <div className="legend" style={{ padding: '0 4px' }}>
         {owners.map((id) => <span key={id}><i style={{ background: personColor(id) }} />{(people[id]?.name || 'Someone').split(' ')[0]}</span>)}
-        <span><i style={{ background: '#FF3B30' }} />Overdue</span>
+        <span><i style={{ background: '#E5484D' }} />Overdue</span>
         <span><i className="ring" />Critical path</span>
         <span><i className="line" />Waits for</span>
       </div>
@@ -152,7 +152,7 @@ export function Timeline({ projectId, projectName, version, mineOnly, onOpen }: 
       {data.critical_path.length > 0 && (
         <div className="card crit-card">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="row-icon" style={{ width: 26, height: 26, borderRadius: 7, background: '#FF9500' }}><I.sparkle size={15} color="#fff" /></span>
+            <span className="row-icon" style={{ width: 26, height: 26, borderRadius: 7, background: '#E8912D' }}><I.sparkle size={15} color="#fff" /></span>
             <h3 style={{ fontSize: 17, fontWeight: 600 }}>Critical path</h3>
             {data.slack_hours !== null && (
               <span className={`tag ${data.slack_hours < 0 ? 'red' : data.slack_hours < 24 ? 'orange' : 'green'}`} style={{ marginLeft: 'auto' }}>

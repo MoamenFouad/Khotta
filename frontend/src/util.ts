@@ -94,10 +94,10 @@ export const isStandalone = () =>
   window.matchMedia('(display-mode: standalone)').matches ||
   (navigator as unknown as { standalone?: boolean }).standalone === true
 
-export const PROJECT_COLORS = ['#007AFF', '#34C759', '#FF9500', '#AF52DE', '#FF3B30', '#5856D6', '#8E8E93']
+export const PROJECT_COLORS = ['#4A63A8', '#2F9E64', '#E8912D', '#8E6CC0', '#E5484D', '#4A63A8', '#8A93A8']
 
 export const STATUS_COLOR: Record<Status, string> = {
-  backlog: '#C7C7CC', todo: '#007AFF', in_progress: '#FF9500', review: '#AF52DE', done: '#34C759',
+  backlog: '#A39A8B', todo: '#4A63A8', in_progress: '#E8912D', review: '#8E6CC0', done: '#2F9E64',
 }
 
 export function shortDate(iso: string | null): string {

@@ -28,11 +28,11 @@ export default function Inbox() {
         <div className="list">
           {items.map((n) => (
             <button key={n.id} className="row" style={{ alignItems: 'flex-start', padding: '11px 16px', '--inset': '38px' } as React.CSSProperties} onClick={() => nav(n.url)}>
-              <span style={{ flex: 'none', width: 10, height: 10, marginTop: 6, borderRadius: 5, background: n.read ? 'transparent' : '#007AFF' }} />
+              <span style={{ flex: 'none', width: 10, height: 10, marginTop: 6, borderRadius: 5, background: n.read ? 'transparent' : 'var(--accent)' }} />
               <span className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                   <strong style={{ fontWeight: 600, fontSize: 15 }}>{n.title}</strong>
-                  <span style={{ fontSize: 13, color: '#6C6C70', flex: 'none' }}>{ago(n.created_at)}</span>
+                  <span style={{ fontSize: 13, color: 'var(--label2)', flex: 'none' }}>{ago(n.created_at)}</span>
                 </span>
                 {n.body && <span style={{ fontSize: 15, lineHeight: '20px' }} dir="auto">{n.body}</span>}
               </span>

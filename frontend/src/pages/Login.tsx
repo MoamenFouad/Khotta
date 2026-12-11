@@ -35,7 +35,7 @@ export default function Login() {
       <div className="app-icon" aria-hidden="true"><span /><span /><span /><i /></div>
       <div>
         <h1 className="large-title">Khotta</h1>
-        <p style={{ fontSize: 17, color: '#6C6C70', marginTop: 4, lineHeight: '23px' }}>Say what needs doing. Khotta splits it across your team and reminds everyone.</p>
+        <p style={{ fontSize: 17, color: 'var(--label2)', marginTop: 4, lineHeight: '23px' }}>Say what needs doing. Khotta splits it across your team and reminds everyone.</p>
       </div>
 
       {isIOS() && !isStandalone() && (

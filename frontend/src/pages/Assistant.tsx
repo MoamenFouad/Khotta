@@ -186,8 +186,8 @@ export default function Assistant() {
       <header className="chat-head">
         <button className="round-btn gray" onClick={() => nav(-1)} aria-label="Back"><I.back /></button>
         <div className="who">
-          <span className="face"><I.sparkle size={20} /></span>
-          <h1>Assistant</h1>
+          <span className="khotta-mark sm" aria-hidden="true"><i /><i /><i /><b /></span>
+          <h1>Khotta</h1>
         </div>
         <button className="round-btn gray" onClick={clear} aria-label="Clear chat" disabled={!msgs.length}><I.trash /></button>
       </header>

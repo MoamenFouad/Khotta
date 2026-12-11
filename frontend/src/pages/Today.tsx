@@ -144,18 +144,18 @@ export default function Today() {
             <div className="card rings">
               <div className="ring-wrap">
                 <svg viewBox="0 0 100 100" width="92" height="92" aria-hidden="true">
-                  <circle cx="50" cy="50" r="42" fill="none" stroke="#E5E5EA" strokeWidth="12" />
-                  {my.done_today > 0 && <circle cx="50" cy="50" r="42" fill="none" stroke="#34C759" strokeWidth="12" strokeLinecap="round"
+                  <circle cx="50" cy="50" r="42" fill="none" style={{ stroke: 'var(--track)' }} strokeWidth="12" />
+                  {my.done_today > 0 && <circle cx="50" cy="50" r="42" fill="none" style={{ stroke: 'var(--green)' }} strokeWidth="12" strokeLinecap="round"
                     strokeDasharray={`${264 * Math.min(1, my.done_today / Math.max(1, my.planned_today))} 264`} />}
-                  <circle cx="50" cy="50" r="27" fill="none" stroke="#E5E5EA" strokeWidth="10" />
-                  {team.due_week_done > 0 && <circle cx="50" cy="50" r="27" fill="none" stroke="#007AFF" strokeWidth="10" strokeLinecap="round"
+                  <circle cx="50" cy="50" r="27" fill="none" style={{ stroke: 'var(--track)' }} strokeWidth="10" />
+                  {team.due_week_done > 0 && <circle cx="50" cy="50" r="27" fill="none" style={{ stroke: 'var(--link)' }} strokeWidth="10" strokeLinecap="round"
                     strokeDasharray={`${170 * Math.min(1, team.due_week_done / Math.max(1, team.due_week_total))} 170`} />}
                 </svg>
                 <span className="mid">{my.done_today}/{my.planned_today}</span>
               </div>
               <div className="ring-stats">
-                <div><p className="k">Done today</p><p className="v" style={{ color: '#1F7A35' }}>{my.done_today} of {my.planned_today}</p></div>
-                <div><p className="k">Team this week</p><p className="v" style={{ color: '#0066DB' }}>{team.due_week_done} of {team.due_week_total}</p></div>
+                <div><p className="k">Done today</p><p className="v" style={{ color: 'var(--green-text)' }}>{my.done_today} of {my.planned_today}</p></div>
+                <div><p className="k">Team this week</p><p className="v" style={{ color: 'var(--link)' }}>{team.due_week_done} of {team.due_week_total}</p></div>
               </div>
               <div className="streak">
                 <span className="s"><I.flame />{my.streak ? `${my.streak} ${my.streak === 1 ? 'day' : 'days'}` : 'None yet'}</span>
@@ -196,8 +196,8 @@ export default function Today() {
 
           <div className="card">
             <div className="suggest-head">
-              <span className="row-icon" style={{ width: 26, height: 26, background: '#5856D6' }}><I.sparkle size={15} /></span>
-              ASSISTANT
+              <span className="row-icon" style={{ width: 26, height: 26, background: 'var(--hero)', color: '#FFFDF8' }}><I.sparkle size={15} /></span>
+              Ask Khotta
             </div>
             {tips ? <p className="suggest-text" dir="auto">{tips}</p> : <p className="suggest-text">Not sure where to start? Get three suggestions based on everyone’s load and deadlines.</p>}
             <div style={{ display: 'flex', gap: 8 }}>

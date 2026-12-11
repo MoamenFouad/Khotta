@@ -126,14 +126,14 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
 
         <div className="list icons">
           <label className="row">
-            <span className="row-icon" style={{ background: '#007AFF' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6" /></svg></span>
+            <span className="row-icon" style={{ background: 'var(--hero)' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6" /></svg></span>
             <span className="grow">Stage</span>
             <select value={status} onChange={(e) => setStatus(e.target.value as Status)} aria-label="Stage">
               {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
             </select>
           </label>
           <div className="row">
-            <span className="row-icon" style={{ background: '#5856D6' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="#fff" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0H5Z" /></svg></span>
+            <span className="row-icon" style={{ background: 'var(--hero)' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="#fff" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0H5Z" /></svg></span>
             <span className="grow">Assigned to</span>
             <span className="value assign-sum">{who}</span>
           </div>
@@ -160,28 +160,28 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
             ) : null}
           </div>
           <div className="row">
-            <span className="row-icon" style={{ background: '#FF9500' }}><I.flag size={16} color="#fff" /></span>
+            <span className="row-icon" style={{ background: '#E8912D' }}><I.flag size={16} color="#fff" /></span>
             <span className="grow">Priority</span>
             <div className="seg" role="radiogroup" aria-label="Priority" style={{ width: 168 }}>
               {PRIORITIES.map((p) => (
                 <button key={p.v} type="button" role="radio" aria-checked={priority === p.v} aria-label={p.aria}
-                  className={priority === p.v ? 'on' : ''} style={p.v === 'urgent' ? { color: '#D70015' } : undefined}
+                  className={priority === p.v ? 'on' : ''} style={p.v === 'urgent' ? { color: 'var(--red-text)' } : undefined}
                   onClick={() => setPriority(p.v)}>{p.label}</button>
               ))}
             </div>
           </div>
           <label className="row">
-            <span className="row-icon" style={{ background: '#5AC8FA' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span>
+            <span className="row-icon" style={{ background: '#3D8EA0' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span>
             <span className="grow">Start</span>
             <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} aria-label="Start" />
           </label>
           <label className="row">
-            <span className="row-icon" style={{ background: '#FF3B30' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M7 3v3M17 3v3M4 9h16M5 5h14v15H5z" /></svg></span>
+            <span className="row-icon" style={{ background: '#E5484D' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M7 3v3M17 3v3M4 9h16M5 5h14v15H5z" /></svg></span>
             <span className="grow">Due</span>
             <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Due" />
           </label>
           <div className="row">
-            <span className="row-icon" style={{ background: '#34C759' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></svg></span>
+            <span className="row-icon" style={{ background: '#2F9E64' }}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></svg></span>
             <span className="grow">Estimate <span className="value">{hours ? `${hours} h` : 'none'}</span></span>
             <div className="stepper">
               <button type="button" aria-label="Less time" onClick={() => step(-0.5)}>−</button>
@@ -198,7 +198,7 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
                 <button key={t.id} className="row" role="checkbox" aria-checked={deps.includes(t.id)}
                   onClick={() => setDeps((d) => (d.includes(t.id) ? d.filter((x) => x !== t.id) : [...d, t.id]))}>
                   <span className="grow" dir="auto">{t.title}</span>
-                  {deps.includes(t.id) && <I.check color="#0066DB" />}
+                  {deps.includes(t.id) && <I.check color="var(--link)" />}
                 </button>
               ))}
             </div>

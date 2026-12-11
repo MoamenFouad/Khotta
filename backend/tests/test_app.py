@@ -967,3 +967,34 @@ def test_tile_pages_match_the_counts(c, team):
     inbox = c.get("/api/notifications", headers=H(ya["token"])).json()
     assert inbox["unread"] == before + 1 and inbox["items"][0]["kind"] == "task_sent_back"
     assert view("review") == []
+
+
+def test_app_shell_uses_the_khotta_look():
+    """The installed app (manifest, icons, page head) matches the navy, cream and coral look."""
+    import json
+    import struct
+    from pathlib import Path
+
+    web = Path(__file__).resolve().parents[2] / "frontend"
+    manifest = json.loads((web / "public" / "manifest.webmanifest").read_text(encoding="utf-8"))
+    assert manifest["name"] == "Khotta"
+    assert manifest["background_color"].upper() == "#FBF5EC"
+    assert manifest["theme_color"].upper() == "#FBF5EC"
+
+    # Every icon the manifest and page point at exists and has the size it claims.
+    for icon in manifest["icons"]:
+        png = (web / "public" / icon["src"].lstrip("/")).read_bytes()
+        assert png[:8] == b"\x89PNG\r\n\x1a\n"
+        w, h = struct.unpack(">II", png[16:24])
+        assert f"{w}x{h}" == icon["sizes"]
+    assert (web / "public" / "apple-touch-icon.png").exists()
+
+    head = (web / "index.html").read_text(encoding="utf-8")
+    assert 'content="#FBF5EC" media="(prefers-color-scheme: light)"' in head
+    assert 'content="#0B1222" media="(prefers-color-scheme: dark)"' in head
+    assert "Schibsted+Grotesk" in head
+
+    css = (web / "src" / "index.css").read_text(encoding="utf-8")
+    assert "@media (prefers-color-scheme: dark)" in css
+    # The minifier keeps only the last of two equal properties, so the standard one must come last.
+    assert "backdrop-filter: blur(24px) saturate(190%); -webkit-backdrop-filter" not in css
