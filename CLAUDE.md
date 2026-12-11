@@ -113,6 +113,11 @@ frontend/src/
   rows use `.pick` (a plain select with a chevron). New project: photo, name, deadline, people,
   the idea, then Empty project or Plan it with Khotta (makes the project, then asks Khotta to plan
   inside it). Overdue offers Tomorrow per task and a "Push to tomorrow" hand-off to Khotta.
+  Chats: search, Khotta pinned (last message, or how many changes wait for you), then Squads:
+  each project with its latest activity until group chats exist. The Khotta chat: header with
+  the logo, Khotta's replies beside the logo without a bubble, suggested changes in one card
+  with Approve all and Cancel, and a composer of attach, "Message Khotta" and a navy mic that
+  turns into send when there's text.
 
 - **Assistant.** Every change it proposes becomes a pending action the user approves, unless
   "Apply changes right away" is on. Read tools (like reading a GitHub repo) run immediately.

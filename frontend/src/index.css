@@ -366,7 +366,7 @@ body { background: linear-gradient(180deg, var(--wash) 0, var(--bg) 320px) no-re
 :root[data-theme="dark"] .tabbar a.active { color: var(--label); }
 
 /* ---------- assistant ---------- */
-.chat-page { min-height: 100dvh; background: var(--bg); padding: calc(var(--safe-t) + 8px) 0 calc(var(--safe-b) + 260px); }
+.chat-page { min-height: 100dvh; background: var(--bg); padding: calc(var(--safe-t) + 4px) 0 calc(var(--safe-b) + 120px); }
 .chat-head { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; padding: 4px 16px 6px; position: sticky; top: 0; z-index: 5; background: var(--glass); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 .chat-head .who { display: flex; flex-direction: column; align-items: center; }
 .chat-head .face { width: 40px; height: 40px; border-radius: 50%; background: var(--indigo); display: flex; align-items: center; justify-content: center; }
@@ -879,3 +879,49 @@ input.field2[type="datetime-local"] { text-align: left; }
 .pi-head .ic img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
 .pi-name { border: 0; padding: 0; background: transparent; font: inherit; font-size: 22px; line-height: 28px; font-weight: 600; color: var(--label); width: 100%; outline: none; }
 .field2.static { display: flex; align-items: center; color: var(--label); }
+
+/* ---------- khotta chat (design) ---------- */
+.chat-head2 { display: flex; align-items: center; gap: 10px; padding: 4px 12px 10px 8px; position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--sep); }
+.chat-head2 .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.chat-head2 h1 { font-size: 16px; font-weight: 600; line-height: 20px; }
+.chat-head2 .s { font-size: 12px; }
+.msgs { padding: 12px 20px 0; gap: 10px; }
+.bubble { font-size: 15px; line-height: 21px; }
+.bubble.user { border-radius: 18px 18px 6px 18px; padding: 10px 14px; max-width: 78%; }
+.k-msg { display: flex; gap: 10px; align-items: flex-start; max-width: 100%; }
+.k-msg .bubble.assistant { background: none; padding: 2px 0 0; max-width: none; border-radius: 0; }
+.khotta-mark.tiny { width: 28px; height: 28px; border-radius: 8px; }
+.khotta-mark.tiny i { left: 5px; height: 3px; } .khotta-mark.tiny i:nth-child(1) { top: 7px; width: 18px; } .khotta-mark.tiny i:nth-child(2) { top: 12.5px; width: 14px; } .khotta-mark.tiny i:nth-child(3) { top: 18px; width: 10px; }
+.khotta-mark.tiny b { top: 18px; left: 16px; width: 3px; height: 3px; }
+.plan-card { align-self: stretch; width: auto; margin-left: 38px; border-radius: 18px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--sep); padding: 4px 0 0; }
+.plan-item { flex-direction: row; align-items: flex-start; gap: 10px; padding: 12px 16px; }
+.plan-item + .plan-item::before { left: 44px; }
+.plan-item .pi-ic { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--label2); display: flex; align-items: center; justify-content: center; }
+.plan-item.done .pi-ic { color: var(--green-text); }
+.plan-item .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.plan-item .txt { font-size: 14px; line-height: 20px; }
+.plan-item .st { font-size: 12px; font-weight: 500; }
+.plan-item .st.done { color: var(--green-text); } .plan-item .st.failed { color: var(--red-text); } .plan-item .st.rejected { color: var(--label2); }
+.plan-foot { display: flex; gap: 8px; padding: 4px 12px 12px; }
+.plan-foot .btn { height: 44px; }
+.composer { left: 0; right: 0; bottom: 0; border-radius: 0; background: var(--bg); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 10px 20px calc(var(--safe-b) + 14px); max-width: 600px; }
+.type-row2 { display: flex; gap: 10px; width: 100%; align-items: flex-end; }
+.type-row2 textarea { flex: 1; min-width: 0; min-height: 48px; border: 0; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--sep); padding: 13px 14px; font: inherit; font-size: 15px; line-height: 22px; color: var(--label); resize: none; outline: none; }
+.type-row2 textarea::placeholder { color: var(--label3); }
+.sq-btn { flex: none; width: 48px; height: 48px; border: 0; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--sep); color: var(--label2); display: flex; align-items: center; justify-content: center; }
+.sq-btn.pri { background: var(--tint); color: var(--on-tint); box-shadow: none; }
+.sq-btn:disabled { opacity: .5; }
+
+/* ---------- chats list (design) ---------- */
+.search2 { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 12px; background: var(--fill2); color: var(--label2); }
+.search2 input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 15px; outline: none; color: var(--label); }
+.search2 input::placeholder { color: var(--label2); }
+.card.chat-card { flex-direction: row; align-items: center; gap: 12px; padding: 14px 16px; color: var(--label); }
+.chat-card .grow, .chat-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.chat-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.chat-top .s { flex: none; white-space: nowrap; font-size: 12px; }
+.chat-top .name { min-width: 0; }
+.chat-top .name { font-size: 15px; font-weight: 600; }
+.chat-bottom { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.count-badge { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--tint); color: var(--on-tint); font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+.chat-row { min-height: 74px; --inset: 76px; }

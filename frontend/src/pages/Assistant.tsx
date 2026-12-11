@@ -26,7 +26,7 @@ export default function Assistant() {
   const [params, setParams] = useSearchParams()
   const [msgs, setMsgs] = useState<ChatMsg[]>([])
   const [busy, setBusy] = useState(false)
-  const [typing, setTyping] = useState(false)
+  const [, setTyping] = useState(false)  // kept for older flows; the field is always there now
   const [text, setText] = useState('')
   const [levels, setLevels] = useState<number[]>(Array(BARS).fill(0.1))
   const [live, setLive] = useState('')            // what the mic heard so far
@@ -183,18 +183,21 @@ export default function Assistant() {
 
   return (
     <main className="chat-page">
-      <header className="chat-head">
-        <button className="round-btn gray" onClick={() => nav(-1)} aria-label="Back"><I.back /></button>
-        <div className="who">
-          <span className="khotta-mark sm" aria-hidden="true"><i /><i /><i /><b /></span>
+      <header className="chat-head2">
+        <button className="round-btn" onClick={() => nav(-1)} aria-label="Back"><I.back /></button>
+        <span className="khotta-mark sm" aria-hidden="true"><i /><i /><i /><b /></span>
+        <span className="grow">
           <h1>Khotta</h1>
-        </div>
-        <button className="round-btn gray" onClick={clear} aria-label="Clear chat" disabled={!msgs.length}><I.trash /></button>
+          <span className="s">Plans, moves and reminds</span>
+        </span>
+        <button className="round-btn" onClick={clear} aria-label="Clear chat" disabled={!msgs.length} style={{ color: 'var(--label2)' }}><I.trash /></button>
       </header>
 
-      <div className="quick">
-        {QUICK.map((q) => <button key={q} onClick={() => sendText(q)} disabled={busy}>{q}</button>)}
-      </div>
+      {msgs.length === 0 && (
+        <div className="quick">
+          {QUICK.map((q) => <button key={q} onClick={() => sendText(q)} disabled={busy}>{q}</button>)}
+        </div>
+      )}
 
       {msgs.length === 0 && !busy && (
         <div className="intro">
@@ -214,26 +217,29 @@ export default function Assistant() {
                 <span key={f.name} className="file-bubble"><Clip />{f.name}<small>{f.kind}</small></span>
               ))}
               {m.role === 'assistant'
-                ? <div className="bubble assistant rich" dir="auto"><Rich text={m.content} /></div>
+                ? <div className="k-msg"><span className="khotta-mark tiny" aria-hidden="true"><i /><i /><i /><b /></span><div className="bubble assistant rich" dir="auto"><Rich text={m.content} /></div></div>
                 : <p className="bubble user" dir="auto">{m.content}</p>}
               {m.role === 'user' && m.via_voice && <span className="bubble-meta">Voice</span>}
               {m.actions.length > 0 && (
                 <div className="plan-card">
-                  <p className="head">{m.actions.length === 1 ? 'Suggested change' : `${m.actions.length} suggested changes`}</p>
                   {m.actions.map((a) => (
                     <div key={a.id} className={`plan-item ${a.status}`}>
-                      <p className="txt" dir="auto">{a.summary}</p>
-                      {a.status === 'pending' ? (
-                        <div className="plan-btns">
-                          <button className="btn primary small" onClick={() => decide(m.id, a.id, true)}>Approve</button>
-                          <button className="btn small" onClick={() => decide(m.id, a.id, false)}>Skip</button>
-                        </div>
-                      ) : (
-                        <p className="st">{a.status === 'done' ? 'Applied' : a.status === 'rejected' ? 'Skipped' : `Couldn’t apply: ${a.result}`}</p>
-                      )}
+                      <span className="pi-ic" aria-hidden="true">{a.status === 'done' ? <I.check size={14} color="currentColor" /> : <I.clock size={15} />}</span>
+                      <span className="grow">
+                        <span className="txt" dir="auto">{a.summary.split('\n')[0]}</span>
+                        {a.summary.includes('\n') && <span className="s" dir="auto" style={{ whiteSpace: 'pre-line' }}>{a.summary.split('\n').slice(1).join('\n')}</span>}
+                        {a.status !== 'pending' && <span className={`st ${a.status}`}>{a.status === 'done' ? 'Applied' : a.status === 'rejected' ? 'Skipped' : `Couldn’t apply: ${a.result}`}</span>}
+                      </span>
                     </div>
                   ))}
-                  {pending.length > 1 && <div className="foot"><button className="btn primary wide" onClick={() => approveAll(m.id)}>Approve All</button></div>}
+                  {pending.length > 0 && (
+                    <div className="plan-foot">
+                      <button className="btn primary" style={{ flex: 1 }} onClick={() => (pending.length > 1 ? approveAll(m.id) : decide(m.id, pending[0].id, true))}>
+                        {pending.length > 1 ? 'Approve all' : 'Approve'}
+                      </button>
+                      <button className="btn" onClick={() => pending.forEach((a) => decide(m.id, a.id, false))}>Cancel</button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -268,29 +274,23 @@ export default function Assistant() {
             </div>
             <p className="caption">{transcribing ? 'Almost done' : `${fmt(rec.seconds)} · Stop to check the text, or Send right away`}</p>
           </>
-        ) : typing ? (
-          <>
-            {fromVoice && <p className="caption" style={{ alignSelf: 'flex-start', marginLeft: 6 }}>Here’s what I heard. Fix anything, then send.</p>}
-            <form className="type-row" onSubmit={(e) => { e.preventDefault(); sendText(text, fromVoice) }}>
-              <button type="button" className="round-btn gray" style={{ width: 40, height: 40 }} aria-label="Attach a file" onClick={() => fileInput.current?.click()} disabled={busy}><Clip /></button>
-              <textarea value={text} onChange={(e) => setText(e.target.value)} dir="auto" disabled={busy} autoFocus={!fromVoice}
-                rows={Math.min(5, Math.max(1, Math.ceil(text.length / 24), text.split('\n').length))}
-                placeholder={file ? 'What should I do with it? (optional)' : 'Message'}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); sendText(text, fromVoice) } }} />
-              <button className="round-btn filled" style={{ width: 40, height: 40 }} disabled={busy || (!text.trim() && !file)} aria-label="Send">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V6M7 11l5-5 5 5" /></svg>
-              </button>
-              <button type="button" className="round-btn gray" style={{ width: 40, height: 40 }} aria-label="Talk instead" onClick={() => { setTyping(false); setFromVoice(false); rec.start() }} disabled={busy}><I.mic size={20} /></button>
-            </form>
-          </>
         ) : (
           <>
-            <div className="composer-row">
-              <button className="round-btn gray" style={{ width: 44, height: 44 }} aria-label="Attach a file" onClick={() => fileInput.current?.click()} disabled={busy}><Clip /></button>
-              <button className="big-mic" onClick={rec.start} disabled={busy} aria-label="Start talking"><I.mic size={32} /></button>
-              <button className="text-btn" onClick={() => setTyping(true)}>Type</button>
-            </div>
-            <p className="caption">{busy ? (file ? 'Reading the file…' : 'Thinking…') : 'Tap and talk, or attach a file'}</p>
+            {fromVoice && <p className="caption" style={{ alignSelf: 'flex-start', marginLeft: 6 }}>Here’s what I heard. Fix anything, then send.</p>}
+            <form className="type-row2" onSubmit={(e) => { e.preventDefault(); sendText(text, fromVoice) }}>
+              <button type="button" className="sq-btn" aria-label="Attach a file" onClick={() => fileInput.current?.click()} disabled={busy}><Clip /></button>
+              <textarea value={text} onChange={(e) => { setText(e.target.value); setTyping(true) }} dir="auto" disabled={busy}
+                rows={Math.min(5, Math.max(1, Math.ceil(text.length / 26), text.split('\n').length))}
+                placeholder={busy ? (file ? 'Reading the file…' : 'Thinking…') : file ? 'What should I do with it? (optional)' : 'Message Khotta'}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); sendText(text, fromVoice) } }} />
+              {text.trim() || file ? (
+                <button className="sq-btn pri" disabled={busy} aria-label="Send">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V6M7 11l5-5 5 5" /></svg>
+                </button>
+              ) : (
+                <button type="button" className="sq-btn pri" aria-label="Start talking" onClick={() => { setFromVoice(false); rec.start() }} disabled={busy}><I.micLine size={22} /></button>
+              )}
+            </form>
           </>
         )}
       </div>
