@@ -177,6 +177,7 @@ export default function ProjectBoard() {
             {v === 'list' ? 'List' : v === 'board' ? 'Board' : 'Timeline'}
           </button>
         ))}
+        <button role="radio" aria-checked={false} onClick={() => nav(`/chats/${pid}`)}>Chat</button>
       </div>
 
       {view === 'list' && <>

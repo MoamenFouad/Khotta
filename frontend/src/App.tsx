@@ -3,6 +3,8 @@ import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, use
 import { I, Spinner } from './components'
 import Assistant from './pages/Assistant'
 import Chats from './pages/Chats'
+import GroupChat from './pages/GroupChat'
+import ChatInfo from './pages/ChatInfo'
 import Inbox from './pages/Inbox'
 import Login from './pages/Login'
 import ProjectBoard from './pages/ProjectBoard'
@@ -16,6 +18,7 @@ import { AppProvider, useApp } from './store'
 /** Liquid Glass tab bar: Today, Projects, Chats, Team, and the mic for Khotta. Settings opens from your photo on Today. */
 function TabBar() {
   const loc = useLocation()
+  const { chatUnread } = useApp()
   if (loc.pathname.startsWith('/assistant')) return null
   const is = (p: string) => (p === '/' ? loc.pathname === '/' || loc.pathname === '/inbox' || loc.pathname === '/settings' : loc.pathname.startsWith(p))
   const tabs = [
@@ -32,6 +35,7 @@ function TabBar() {
         {tabs.map((t) => (
           <NavLink key={t.to} to={t.to} end={t.to === '/'} className={t.on ? 'active' : ''} aria-current={t.on ? 'page' : undefined}>
             {t.icon()}{t.label}
+            {t.to === '/chats' && chatUnread > 0 && <span className="tab-count" aria-label={`${chatUnread} unread`}>{chatUnread > 99 ? '99+' : chatUnread}</span>}
           </NavLink>
         ))}
       </nav>
@@ -70,6 +74,8 @@ function Shell() {
             <Route path="/tasks/:view" element={<TaskList />} />
             <Route path="/team" element={<Team />} />
             <Route path="/chats" element={<Chats />} />
+            <Route path="/chats/:id" element={<GroupChat />} />
+            <Route path="/chats/:id/info" element={<ChatInfo />} />
             <Route path="/assistant" element={<Assistant />} />
             <Route path="/inbox" element={<Inbox />} />
             <Route path="/settings" element={<Settings />} />

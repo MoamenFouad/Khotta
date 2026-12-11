@@ -53,7 +53,8 @@ Environment variable names are in `backend/app/config.py` (for example `DATABASE
 ```
 backend/app/
   models.py        tables: workspace, user, project, member, task, task_assignees, dependency,
-                   checklist, comment, chat, attachment, pending action, notification, reminder log, photo
+                   checklist, comment, chat, attachment, pending action, notification, reminder log, photo,
+                   group message and group read (project group chats)
   services.py      business rules: permissions, tasks, assignees, activity log, notifications
   ai.py            assistant: context, tools (TOOLS), approval flow, plan check, reply tidying
   architect.py     "plan a project from an idea": design call, then deterministic scheduling
@@ -65,11 +66,12 @@ backend/app/
   roast.py, roast_lines.py   hand-written Franko roasts (paused, see below)
   push.py          notify() saves to the inbox and sends Web Push
   photos.py        photo resizing (Pillow, WebP, no metadata) and signed photo links
+  groupchat.py     project group chats: messages, unread, mute, Khotta when summoned, its cards
   migrate.py       forward-only column migrations and backfills
-  routers/         auth_routes, projects, team, photos, assistant, notifications, mcp (AI connector)
+  routers/         auth_routes, projects, team, photos, chats, assistant, notifications, mcp (AI connector)
 backend/tests/test_app.py   all backend tests (pytest)
 frontend/src/
-  pages/           Today, Projects, ProjectBoard, Chats, Team, Assistant, Inbox, Settings, Login,
+  pages/           Today, Projects, ProjectBoard, Chats, GroupChat, ChatInfo, Team, Assistant, Inbox, Settings, Login,
                    TaskList (/tasks/today|overdue|mine|review: the Projects tiles as pages)
   TaskSheet.tsx    a task: view (progress, steps, comments) and the edit form (people, dates, deps)
   Timeline.tsx     Gantt view with dependencies and critical path
@@ -114,11 +116,25 @@ frontend/src/
   the idea, then Empty project or Plan it with Khotta (makes the project, then asks Khotta to plan
   inside it). Overdue offers Tomorrow per task and a "Push to tomorrow" hand-off to Khotta.
   Chats: search, Khotta pinned (last message, or how many changes wait for you), then Squads:
-  each project with its latest activity until group chats exist. The Khotta chat: header with
+  each project's group chat with its last message and unread count. The Khotta chat: header with
   the logo, Khotta's replies beside the logo without a bubble, suggested changes in one card
   with Approve all and Cancel, and a composer of attach, "Message Khotta" and a navy mic that
   turns into send when there's text.
 
+- **Group chats.** Every project has one (`/chats/:id`, `GET/POST /api/projects/{id}/chat`), for
+  everyone in the project. The app polls every 4 s; opening a chat marks it read
+  (`group_reads.last_read_id`) and shows "New messages". Unread counts come from `GET /api/chats`
+  and `/api/chats/unread` (the Chats tab badge). Each person can mute a chat; a message pushes to
+  everyone else who hasn't muted it, and an @Name mention also lands in that person's inbox.
+  Khotta settings live on the project (`chat_khotta`, `chat_mode` mention or ideas, `chat_ideas`,
+  `chat_tasks`, `chat_catchup`) and anyone in the project can change them in Chat info. Khotta
+  answers only when it's in the chat and someone types @Khotta, or in "ideas" mode when a planning
+  question comes up and it hasn't spoken in 10 minutes. It sees only that project
+  (`ai.build_context(only_project=...)`), never applies changes on its own in a group: proposals are
+  `PendingAction` rows with `group_message_id`, limited to task tools inside the project, and anyone
+  in the project approves them (`/api/chat-actions/{id}/approve`, run with the approver's own
+  permissions). Catch-up sends it the messages the asker hadn't read. If the AI fails, the person's
+  message stays and the app shows the error; nothing is posted for Khotta. Find a time is "Soon".
 - **Assistant.** Every change it proposes becomes a pending action the user approves, unless
   "Apply changes right away" is on. Read tools (like reading a GitHub repo) run immediately.
   Plans go through `check_plan` and get one revision round before the user sees them.

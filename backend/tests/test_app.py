@@ -1143,3 +1143,160 @@ def test_read_one_notification(c, team):
     assert next(n for n in after["items"] if n["id"] == first)["read"] is True
     # Someone else's notification is not yours to read.
     assert c.post(f"/api/notifications/{first}/read", headers=H(mo["token"])).status_code == 404
+
+
+# ---------- group chats ----------
+
+def _chat_project(c, team, name):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    return c.post("/api/projects", headers=H(mo["token"]), json={"name": name, "member_ids": [ya["id"]]}).json()["id"]
+
+
+def test_group_chat_messages_unread_and_mute(c, team, monkeypatch):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = _chat_project(c, team, "Chatty project")
+    called = []
+    monkeypatch.setattr(ai, "_chat_completion", lambda *a, **k: called.append(1) or {"content": "hi"})
+
+    r = c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "el slides 5elset"})
+    assert r.status_code == 200, r.text
+    assert r.json()["message"]["user_id"] == mo["id"] and r.json()["khotta"] is None
+    assert called == []  # Khotta stays quiet unless someone types @Khotta
+    c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "demo tomorrow"})
+
+    # Yassin sees two unread in his list; Mo sent them, so none for Mo.
+    row = {x["project_id"]: x for x in c.get("/api/chats", headers=H(ya["token"])).json()}[pid]
+    assert row["unread"] == 2 and row["last"]["who"] == "Mo" and row["last"]["body"] == "demo tomorrow"
+    assert {x["project_id"]: x for x in c.get("/api/chats", headers=H(mo["token"])).json()}[pid]["unread"] == 0
+    assert c.get("/api/chats/unread", headers=H(ya["token"])).json()["unread"] >= 2
+
+    # Opening the chat marks it read and says where he was.
+    chat = c.get(f"/api/projects/{pid}/chat", headers=H(ya["token"])).json()
+    assert [m["body"] for m in chat["messages"]] == ["el slides 5elset", "demo tomorrow"] and chat["last_read"] == 0
+    assert {x["project_id"]: x for x in c.get("/api/chats", headers=H(ya["token"])).json()}[pid]["unread"] == 0
+
+    # Muting is per person.
+    assert c.post(f"/api/projects/{pid}/chat/mute", headers=H(ya["token"]), json={"muted": True}).json()["muted"] is True
+    assert c.get(f"/api/projects/{pid}/chat", headers=H(ya["token"])).json()["muted"] is True
+    assert c.get(f"/api/projects/{pid}/chat", headers=H(mo["token"])).json()["muted"] is False
+
+    # Not in the project: no reading, no writing. Empty messages are refused.
+    assert c.get(f"/api/projects/{pid}/chat", headers=H(no["token"])).status_code == 403
+    assert c.post(f"/api/projects/{pid}/chat", headers=H(no["token"]), json={"body": "hi"}).status_code == 403
+    assert c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "   "}).status_code == 400
+
+
+def test_group_chat_mention_goes_to_inbox(c, team, monkeypatch):
+    mo, ya = team["Mo"], team["Yassin"]
+    pid = _chat_project(c, team, "Mention project")
+    monkeypatch.setattr(ai, "_chat_completion", lambda *a, **k: {"content": "x"})
+    before = c.get("/api/notifications", headers=H(ya["token"])).json()["unread"]
+    c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "@Yassin el demo 3andak"})
+    box = c.get("/api/notifications", headers=H(ya["token"])).json()
+    assert box["unread"] == before + 1
+    assert box["items"][0]["kind"] == "chat_mention" and box["items"][0]["url"] == f"/chats/{pid}"
+
+
+def test_khotta_in_group_proposes_and_anyone_approves(c, team, monkeypatch):
+    import json as _j
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = _chat_project(c, team, "Group plan")
+    other = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Secret other"}).json()["id"]
+    other_task = c.post(f"/api/projects/{other}/tasks", headers=H(mo["token"]), json={"title": "Hidden"}).json()["id"]
+    seen = []
+
+    def llm(messages, tools, **kw):
+        seen.append((messages, tools))
+        return {"content": "Three that fit:\n1. Live demo\n2. Side by side\n3. Backup video", "tool_calls": [
+            {"id": "a", "type": "function", "function": {"name": "create_task", "arguments": _j.dumps(
+                {"project_id": other, "title": "Record backup video", "assignee_id": ya["id"]})}},
+            {"id": "b", "type": "function", "function": {"name": "update_task", "arguments": _j.dumps(
+                {"task_id": other_task, "title": "Leak"})}},
+            {"id": "c", "type": "function", "function": {"name": "delete_task", "arguments": _j.dumps({"task_id": other_task})}},
+        ]}
+    monkeypatch.setattr(ai, "_chat_completion", llm)
+
+    r = c.post(f"/api/projects/{pid}/chat", headers=H(ya["token"]), json={"body": "@Khotta 3andak ideas lel demo?"})
+    k = r.json()["khotta"]
+    assert k and k["khotta"] and k["asked_by"] == ya["id"] and "Live demo" in k["body"]
+    # Only the task create survives, and it lands in this project, not the other one.
+    assert len(k["actions"]) == 1 and k["actions"][0]["status"] == "pending"
+    system = seen[0][0][0]["content"]
+    assert "Group plan" in system and "Secret other" not in system and "Hidden" not in system
+    assert {t["function"]["name"] for t in seen[0][1]} <= {"create_task", "create_plan", "update_task", "add_checklist", "add_dependency"}
+
+    # Mo (another member) approves; the task is made in this project. Nour isn't in the project.
+    aid = k["actions"][0]["id"]
+    assert c.post(f"/api/chat-actions/{aid}/approve", headers=H(no["token"])).status_code == 403
+    assert c.post(f"/api/chat-actions/{aid}/approve", headers=H(mo["token"])).json()["status"] == "done"
+    titles = [t["title"] for t in c.get(f"/api/projects/{pid}", headers=H(mo["token"])).json()["tasks"]]
+    assert "Record backup video" in titles
+    assert [t["title"] for t in c.get(f"/api/projects/{other}", headers=H(mo["token"])).json()["tasks"]] == ["Hidden"]
+    # Khotta's message is in the chat for everyone, with its card.
+    msgs = c.get(f"/api/projects/{pid}/chat", headers=H(mo["token"])).json()["messages"]
+    assert msgs[-1]["khotta"] and msgs[-1]["actions"][0]["status"] == "done"
+
+
+def test_khotta_group_settings(c, team, monkeypatch):
+    import json as _j
+    mo, ya = team["Mo"], team["Yassin"]
+    pid = _chat_project(c, team, "Settings chat")
+    calls = []
+
+    def llm(messages, tools, **kw):
+        calls.append(tools)
+        return {"content": "ok", "tool_calls": [{"id": "x", "type": "function", "function": {
+            "name": "create_task", "arguments": _j.dumps({"project_id": pid, "title": "Nope"})}}]}
+    monkeypatch.setattr(ai, "_chat_completion", llm)
+
+    s = c.get(f"/api/projects/{pid}/chat", headers=H(ya["token"])).json()["settings"]
+    assert s == {"khotta": True, "mode": "mention", "ideas": True, "tasks": True, "catchup": True}
+
+    # No tasks allowed: no tools offered, any call is ignored.
+    assert c.patch(f"/api/projects/{pid}/chat/settings", headers=H(ya["token"]), json={"tasks": False}).json()["tasks"] is False
+    k = c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "@khotta plan it"}).json()["khotta"]
+    assert calls[-1] is None and k["actions"] == []
+
+    # Khotta out of the chat: never answers, even when summoned.
+    c.patch(f"/api/projects/{pid}/chat/settings", headers=H(mo["token"]), json={"khotta": False})
+    n = len(calls)
+    assert c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "@Khotta hello?"}).json()["khotta"] is None
+    assert len(calls) == n
+
+    # Ideas mode (fresh chat, so Khotta hasn't spoken lately): a planning question gets an answer
+    # without @Khotta; small talk doesn't.
+    pid = _chat_project(c, team, "Ideas chat")
+    c.patch(f"/api/projects/{pid}/chat/settings", headers=H(mo["token"]), json={"mode": "ideas"})
+    assert c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "salam ya gama3a"}).json()["khotta"] is None
+    assert c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "how do we split the deadline work?"}).json()["khotta"]
+    # ...but not again within a few minutes.
+    assert c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "and the plan for friday?"}).json()["khotta"] is None
+    assert c.patch(f"/api/projects/{pid}/chat/settings", headers=H(mo["token"]), json={"mode": "loud"}).json()["mode"] == "ideas"
+
+
+def test_khotta_catch_up_sees_what_you_missed(c, team, monkeypatch):
+    mo, ya = team["Mo"], team["Yassin"]
+    pid = _chat_project(c, team, "Catch up chat")
+    seen = []
+    monkeypatch.setattr(ai, "_chat_completion", lambda m, t, **k: seen.append(m[0]["content"]) or {"content": "You missed: slides done."})
+    c.get(f"/api/projects/{pid}/chat", headers=H(ya["token"]))  # Yassin read everything so far (nothing)
+    c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "slides are done"})
+    c.post(f"/api/projects/{pid}/chat", headers=H(ya["token"]), json={"body": "@Khotta catch me up"})
+    assert "NEW FOR THE ASKER" in seen[-1] and "slides are done" in seen[-1]
+    c.patch(f"/api/projects/{pid}/chat/settings", headers=H(mo["token"]), json={"catchup": False})
+    c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "and the demo too"})
+    c.post(f"/api/projects/{pid}/chat", headers=H(ya["token"]), json={"body": "@Khotta catch me up"})
+    assert "NEW FOR THE ASKER" not in seen[-1]
+
+
+def test_khotta_group_error_is_reported_not_posted(c, team, monkeypatch):
+    mo = team["Mo"]
+    pid = _chat_project(c, team, "Error chat")
+
+    def boom(*a, **k):
+        raise ai.AIError(429, "Khotta is busy, try again in a minute")
+    monkeypatch.setattr(ai, "_chat_completion", boom)
+    r = c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "@Khotta help"}).json()
+    assert r["khotta"] is None and "busy" in r["khotta_error"]
+    msgs = c.get(f"/api/projects/{pid}/chat", headers=H(mo["token"])).json()["messages"]
+    assert [m["body"] for m in msgs] == ["@Khotta help"]  # the person's message stays

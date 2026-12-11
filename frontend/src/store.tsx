@@ -13,6 +13,7 @@ interface Ctx {
   toast: (msg: string) => void
   toastMsg: string | null
   unread: number
+  chatUnread: number          // unread group chat messages, for the Chats tab
   refreshUnread: () => Promise<void>
 }
 
@@ -25,6 +26,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [team, setTeam] = useState<Team | null>(null)
   const [toastMsg, setToast] = useState<string | null>(null)
   const [unread, setUnread] = useState(0)
+  const [chatUnread, setChatUnread] = useState(0)
 
   const signOut = useCallback(() => {
     token.clear()
@@ -44,6 +46,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const refreshUnread = useCallback(async () => {
     try { setUnread((await api<{ unread: number }>('/api/notifications')).unread) } catch { /* ignore */ }
+    try { setChatUnread((await api<{ unread: number }>('/api/chats/unread')).unread) } catch { /* ignore */ }
   }, [])
 
   useEffect(() => {
@@ -52,7 +55,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshUnread()
     const onFocus = () => { if (document.visibilityState === 'visible') { refreshUnread(); refreshTeam() } }
     document.addEventListener('visibilitychange', onFocus)
-    return () => document.removeEventListener('visibilitychange', onFocus)
+    const tick = window.setInterval(() => { if (document.visibilityState === 'visible') refreshUnread() }, 45000)
+    return () => { document.removeEventListener('visibilitychange', onFocus); clearInterval(tick) }
   }, [me, refreshTeam, refreshUnread])
 
   const toast = useCallback((msg: string) => {
@@ -66,7 +70,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   return (
     <AppCtx.Provider value={{
-      me, ready, team, people, toast, toastMsg, unread, refreshUnread, refreshTeam, setMe,
+      me, ready, team, people, toast, toastMsg, unread, chatUnread, refreshUnread, refreshTeam, setMe,
       signIn: (t, m) => { token.set(t); setMe(m) },
       signOut,
     }}>

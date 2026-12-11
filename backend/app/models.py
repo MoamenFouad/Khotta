@@ -74,6 +74,12 @@ class Project(Base):
     status: Mapped[str] = mapped_column(String(20), default="active")  # active | archived
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     photo_version: Mapped[int] = mapped_column(Integer, default=0)  # 0 = no photo, shows a letter
+    # Khotta in the project's group chat (any member can change these)
+    chat_khotta: Mapped[bool] = mapped_column(Boolean, default=True)       # Khotta is in the chat at all
+    chat_mode: Mapped[str] = mapped_column(String(10), default="mention")  # mention | ideas (also jumps in)
+    chat_ideas: Mapped[bool] = mapped_column(Boolean, default=True)        # may suggest ideas and next steps
+    chat_tasks: Mapped[bool] = mapped_column(Boolean, default=True)        # may propose tasks (someone approves)
+    chat_catchup: Mapped[bool] = mapped_column(Boolean, default=True)      # may sum up what you missed
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     members: Mapped[list["ProjectMember"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
@@ -206,6 +212,8 @@ class PendingAction(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     message_id: Mapped[int | None] = mapped_column(ForeignKey("chat_messages.id", ondelete="CASCADE"), nullable=True)
+    # Set when Khotta proposed it in a project's group chat: anyone in the project can approve it.
+    group_message_id: Mapped[int | None] = mapped_column(ForeignKey("group_messages.id", ondelete="CASCADE"), nullable=True, index=True)
     tool: Mapped[str] = mapped_column(String(60))
     args: Mapped[dict] = mapped_column(JSON)
     summary: Mapped[str] = mapped_column(Text)
@@ -267,3 +275,23 @@ class Photo(Base):
     data: Mapped[bytes] = mapped_column(LargeBinary)
     mime: Mapped[str] = mapped_column(String(40), default="image/webp")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class GroupMessage(Base):
+    """A message in a project's group chat. user_id None means Khotta wrote it (asked_by: who summoned it)."""
+    __tablename__ = "group_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    asked_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class GroupRead(Base):
+    """Where each person is in each group chat, and whether they muted it."""
+    __tablename__ = "group_reads"
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    last_read_id: Mapped[int] = mapped_column(Integer, default=0)
+    muted: Mapped[bool] = mapped_column(Boolean, default=False)

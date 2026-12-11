@@ -24,6 +24,12 @@ COLUMNS = [
     ("users", "quiet_end", "INTEGER DEFAULT 9"),
     ("users", "photo_version", "INTEGER DEFAULT 0"),
     ("projects", "photo_version", "INTEGER DEFAULT 0"),
+    ("projects", "chat_khotta", "BOOLEAN DEFAULT TRUE"),
+    ("projects", "chat_mode", "VARCHAR(10) DEFAULT 'mention'"),
+    ("projects", "chat_ideas", "BOOLEAN DEFAULT TRUE"),
+    ("projects", "chat_tasks", "BOOLEAN DEFAULT TRUE"),
+    ("projects", "chat_catchup", "BOOLEAN DEFAULT TRUE"),
+    ("pending_actions", "group_message_id", "INTEGER"),
 ]
 
 

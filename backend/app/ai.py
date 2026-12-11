@@ -473,10 +473,14 @@ def execute(db: Session, user: User, tool: str, args: dict) -> str:
 
 # ---------- context ----------
 
-def build_context(db: Session, user: User) -> str:
+def build_context(db: Session, user: User, only_project: int | None = None) -> str:
     tz = ZoneInfo(user.timezone)
     now_local = datetime.now(tz)
     names = _names(db, user)
+    if only_project is not None:  # a group chat: only this project's people and tasks
+        proj = db.get(Project, only_project)
+        member_ids = {m.user_id for m in proj.members} if proj else set()
+        names = {i: n for i, n in names.items() if i in member_ids}
     local = lambda d: d.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz).strftime("%a %d %b %H:%M")  # noqa: E731
     lines = [
         f"Now: {now_local.isoformat(timespec='minutes')} ({now_local.strftime('%A')}), timezone {user.timezone}.",
@@ -491,6 +495,8 @@ def build_context(db: Session, user: User) -> str:
     hours: dict[int, float] = {}
     recent_done: dict[int, list[str]] = {}
     for p in S.user_projects(db, user):
+        if only_project is not None and p.id != only_project:
+            continue
         role = S.project_role(db, p.id, user)
         members = ", ".join(f"{names.get(m.user_id, m.user_id)}{'*' if m.role == 'admin' else ''}" for m in p.members)
         dl = local(p.deadline) if p.deadline else "none"

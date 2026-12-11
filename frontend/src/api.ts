@@ -210,3 +210,21 @@ export interface ActivityItem {
   user_id: number | null; user_name: string; project_id: number; project_name: string
   task_id: number | null; task_title: string | null
 }
+
+/** A project's group chat. */
+export interface ChatSettings { khotta: boolean; mode: 'mention' | 'ideas'; ideas: boolean; tasks: boolean; catchup: boolean }
+export interface GroupMsg {
+  id: number
+  user_id: number | null      // null: Khotta wrote it
+  khotta: boolean
+  asked_by: number | null     // who summoned Khotta
+  body: string
+  created_at: string
+  actions: Action[]
+}
+export interface GroupChat { settings: ChatSettings; muted: boolean; last_read: number; messages: GroupMsg[] }
+export interface ChatListItem {
+  project_id: number; name: string; thumb_url: string | null
+  last: { body: string; who: string; at: string } | null
+  unread: number; muted: boolean
+}
