@@ -95,6 +95,7 @@ export default function Today() {
               <I.bell />{unread > 0 && <span className="dot-badge" />}
             </Link>
             <Link to="/settings" className="round-btn" aria-label="Settings"><I.gear size={22} /></Link>
+            <Link to="/profile" aria-label="Your profile" className="head-photo"><Avatar id={me?.id} name={me?.name} size={32} /></Link>
           </span>
         </div>
         <div className="title-row sub">

@@ -3,6 +3,7 @@ import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, use
 import { I, Spinner } from './components'
 import Assistant from './pages/Assistant'
 import Chats from './pages/Chats'
+import Profile from './pages/Profile'
 import GroupChat from './pages/GroupChat'
 import ChatInfo from './pages/ChatInfo'
 import Inbox from './pages/Inbox'
@@ -20,7 +21,7 @@ function TabBar() {
   const loc = useLocation()
   const { chatUnread } = useApp()
   if (loc.pathname.startsWith('/assistant')) return null
-  const is = (p: string) => (p === '/' ? loc.pathname === '/' || loc.pathname === '/inbox' || loc.pathname === '/settings' : loc.pathname.startsWith(p))
+  const is = (p: string) => (p === '/' ? loc.pathname === '/' || loc.pathname === '/inbox' || loc.pathname === '/settings' || loc.pathname === '/profile' : loc.pathname.startsWith(p))
   const tabs = [
     { to: '/', label: 'Today', on: is('/'), icon: () => <I.home /> },
     { to: '/projects', label: 'Projects', on: is('/projects') || is('/tasks'), icon: () => <I.grid /> },
@@ -74,6 +75,7 @@ function Shell() {
             <Route path="/tasks/:view" element={<TaskList />} />
             <Route path="/team" element={<Team />} />
             <Route path="/chats" element={<Chats />} />
+            <Route path="/profile" element={<Profile />} />
             <Route path="/chats/:id" element={<GroupChat />} />
             <Route path="/chats/:id/info" element={<ChatInfo />} />
             <Route path="/assistant" element={<Assistant />} />

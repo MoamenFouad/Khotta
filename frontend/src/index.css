@@ -1001,3 +1001,14 @@ input.field2[type="datetime-local"] { text-align: left; }
    the font also spaces commas, colons and periods, which looks broken in normal text. */
 .tab-count, .count-badge { font-variant-numeric: tabular-nums; }
 .hero-solo { margin-top: 10px; font-size: 14px; color: #9AA0AD; }
+
+/* profile */
+.head-photo { display: flex; margin-left: 6px; }
+.prof-head { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; }
+.photo-pick.big .edit { width: 30px; height: 30px; right: 0; bottom: 0; }
+.prof-name input { margin-top: 12px; border: 0; background: transparent; font: inherit; font-size: 22px; line-height: 28px; font-weight: 600; color: var(--label); text-align: center; outline: none; width: 280px; max-width: 100%; border-radius: 8px; padding: 2px 6px; }
+.prof-name input:focus { background: var(--card); box-shadow: inset 0 0 0 1px var(--sep); }
+.prof-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.prof-tiles .tile { padding: 12px 14px; }
+.prof-tiles .num { font-size: 22px; }
+.pw-form { display: flex; flex-direction: column; gap: 10px; padding: 4px 16px 16px; }

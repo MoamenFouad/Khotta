@@ -1316,3 +1316,30 @@ def test_phone_details_and_default_covers():
     assert len(re.findall(r"^  // \d+\. ", covers, re.M)) == 8 and covers.count("['#") == 8
     components = (web / "src" / "components.tsx").read_text(encoding="utf-8")
     assert "projectCover(project.id)" in components  # projects without a photo get their cover
+
+
+def test_profile_stats_and_password(c, team):
+    mo, ya = team["Mo"], team["Yassin"]
+    pid = c.post("/api/projects", headers=H(ya["token"]), json={"name": "Profile stats", "member_ids": [mo["id"]]}).json()["id"]
+    past = (utcnow() - timedelta(hours=2)).isoformat() + "Z"
+    future = (utcnow() + timedelta(days=2)).isoformat() + "Z"
+    on_time = c.post(f"/api/projects/{pid}/tasks", headers=H(ya["token"]), json={"title": "On time", "assignee_ids": [ya["id"]], "due_at": future, "estimate_hours": 3}).json()
+    late = c.post(f"/api/projects/{pid}/tasks", headers=H(ya["token"]), json={"title": "Late", "assignee_ids": [ya["id"]], "due_at": past}).json()
+    c.post(f"/api/projects/{pid}/tasks", headers=H(ya["token"]), json={"title": "Open", "assignee_ids": [ya["id"], mo["id"]], "due_at": future, "estimate_hours": 4})
+    c.patch(f"/api/tasks/{on_time['id']}", headers=H(ya["token"]), json={"status": "done"})
+    c.patch(f"/api/tasks/{late['id']}", headers=H(ya["token"]), json={"status": "done"})
+    s = c.get("/api/auth/me/stats", headers=H(ya["token"])).json()
+    assert s["finished_week"] >= 2 and s["finished_total"] >= 2
+    assert s["on_time_pct"] is not None and s["on_time_pct"] < 100  # one of the two was late
+    assert s["open"] >= 1 and s["hours_week"] >= 2  # half of the shared 4 h task
+    assert any(p["id"] == pid and p["my_role"] == "admin" for p in s["projects"])
+    assert "Profile stats" in [p["name"] for p in c.get("/api/auth/me/stats", headers=H(mo["token"])).json()["projects"]]
+
+    # Changing the password needs the current one; the old one stops working.
+    r = c.post("/api/auth/me/password", headers=H(ya["token"]), json={"current": "wrong", "new": "newpass99"})
+    assert r.status_code == 400
+    assert c.post("/api/auth/me/password", headers=H(ya["token"]), json={"current": "secret12", "new": "abc"}).status_code == 422
+    assert c.post("/api/auth/me/password", headers=H(ya["token"]), json={"current": "secret12", "new": "newpass99"}).status_code == 200
+    assert c.post("/api/auth/login", json={"email": "yassin@x.com", "password": "secret12"}).status_code == 400
+    assert c.post("/api/auth/login", json={"email": "yassin@x.com", "password": "newpass99"}).status_code == 200
+    c.post("/api/auth/me/password", headers=H(ya["token"]), json={"current": "newpass99", "new": "secret12"})  # put it back

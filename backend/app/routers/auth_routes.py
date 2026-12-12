@@ -1,3 +1,4 @@
+from datetime import timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,9 +9,9 @@ from sqlalchemy.orm import Session
 from ..auth import current_user, hash_password, make_token, verify_password
 from ..config import get_settings
 from ..db import get_db
-from ..models import User, Workspace, WorkspaceMember
+from ..models import Task, User, Workspace, WorkspaceMember, utcnow
 from ..scheduler import REMIND_CHOICES
-from ..services import user_out
+from ..services import assigned_to, project_out, share_hours, user_out, user_projects
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -125,3 +126,40 @@ def update_me(body: SettingsIn, user: User = Depends(current_user), db: Session 
     db.merge(user)
     db.commit()
     return me_out(user)
+
+
+class PasswordIn(BaseModel):
+    current: str
+    new: str = Field(min_length=6, max_length=200)
+
+
+@router.post("/me/password")
+def change_password(body: PasswordIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if not verify_password(body.current, user.password_hash):
+        raise HTTPException(400, "Your current password isn't right")
+    user.password_hash = hash_password(body.new)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/me/stats")
+def my_stats(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """For the Profile page: what you finished, how often on time, what's open, and your projects."""
+    tasks = db.scalars(select(Task).where(assigned_to(user.id))).all()
+    week_ago = utcnow() - timedelta(days=7)
+    finished = [(t, t.done_at_for(user.id)) for t in tasks if t.done_for(user.id)]
+    with_due = [(t, at) for t, at in finished if t.due_at and at]
+    on_time = sum(1 for t, at in with_due if at <= t.due_at)
+    open_tasks = [t for t in tasks if not t.done_for(user.id)]
+    week = utcnow() + timedelta(days=7)
+    projects = user_projects(db, user)
+    return {
+        "finished_total": len(finished),
+        "finished_week": sum(1 for _, at in finished if at and at >= week_ago),
+        "on_time_pct": round(100 * on_time / len(with_due)) if with_due else None,
+        "open": len(open_tasks),
+        "hours_week": round(sum(share_hours(t) for t in open_tasks if t.due_at and t.due_at <= week), 1),
+        "projects": [{k: v for k, v in project_out(db, p, user).items()
+                      if k in ("id", "name", "thumb_url", "my_role", "task_count", "done_count")}
+                     for p in projects if p.status == "active"],
+    }

@@ -71,7 +71,7 @@ backend/app/
   routers/         auth_routes, projects, team, photos, chats, assistant, notifications, mcp (AI connector)
 backend/tests/test_app.py   all backend tests (pytest)
 frontend/src/
-  pages/           Today, Projects, ProjectBoard, Chats, GroupChat, ChatInfo, Team, Assistant, Inbox, Settings, Login,
+  pages/           Today, Projects, ProjectBoard, Chats, GroupChat, ChatInfo, Team, Assistant, Inbox, Profile, Settings, Login,
                    TaskList (/tasks/today|overdue|mine|review: the Projects tiles as pages)
   TaskSheet.tsx    a task: view (progress, steps, comments) and the edit form (people, dates, deps)
   Timeline.tsx     Gantt view with dependencies and critical path
@@ -99,7 +99,11 @@ frontend/src/
   Fixed-width digits (`tabular-nums`) only on the countdown and badges: on all text the font also
   widens commas and colons. The viewport has `maximum-scale=1` so iPhone doesn't zoom into fields. The tab
   bar is Liquid Glass (`.glass`, a sliding `.lens`): Today, Projects, Chats, Team, plus the mic
-  for Khotta. Today's title row has the bell (Notifications) and a gear (Settings). Chats (`pages/Chats.tsx`) lists
+  for Khotta. Today's title row has the bell (Notifications), a gear (Settings) and your photo
+  (Profile). Profile and Settings are separate pages: Profile (`pages/Profile.tsx`) is your photo,
+  name, stats (`GET /api/auth/me/stats`), your projects, Change password
+  (`POST /api/auth/me/password`, needs the current one) and Sign out; Settings is Khotta,
+  notifications, appearance, roasts and the AI connector, with a row that opens Profile. Chats (`pages/Chats.tsx`) lists
   Khotta pinned, then each project. Write `-webkit-backdrop-filter` before `backdrop-filter`:
   the minifier keeps only the last of the two.
 - **Screens follow the design canvas** ("Khotta UI directions", the NCC2 rows). Shared pieces:
