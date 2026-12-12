@@ -35,7 +35,8 @@ tasks, sets owners, deadlines and dependencies, and reminds everyone with push n
 | Part | Choice |
 | --- | --- |
 | API | FastAPI, SQLAlchemy 2, Postgres on Neon (SQLite locally and in tests), naive UTC datetimes |
-| Auth | Email + password, JWT, team invite code (`INVITE_CODE`) |
+| Auth | Email + password, or Sign in with Google / Apple (ID tokens checked in `social.py`), JWT, team invite code (`INVITE_CODE`) |
+| Live | One WebSocket per app (`/api/ws`, `realtime.py`): "chat N changed" and typing; pages then load as usual, with a slow poll as fallback |
 | AI | Groq free tier through an OpenAI-compatible API: `openai/gpt-oss-120b` (chat and planning), a Qwen model as fallback, Whisper large v3 and turbo for speech |
 | Optional AI | Claude (`ANTHROPIC_API_KEY`): Haiku for quick replies, Sonnet for planning; Groq stays as backup and for speech |
 | Push | Web Push with VAPID (`pywebpush`), service worker `frontend/public/sw.js` |
@@ -46,7 +47,7 @@ tasks, sets owners, deadlines and dependencies, and reminds everyone with push n
 
 Environment variable names are in `backend/app/config.py` (for example `DATABASE_URL`, `AI_API_KEY`,
 `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `INVITE_CODE`,
-`JWT_SECRET`, `CRON_SECRET`, `ROASTS_ENABLED`, `DEFAULT_TIMEZONE`).
+`JWT_SECRET`, `CRON_SECRET`, `ROASTS_ENABLED`, `DEFAULT_TIMEZONE`, `GOOGLE_CLIENT_ID`, `APPLE_CLIENT_ID`).
 
 ## Code map
 
@@ -54,7 +55,8 @@ Environment variable names are in `backend/app/config.py` (for example `DATABASE
 backend/app/
   models.py        tables: workspace, user, project, member, task, task_assignees, dependency,
                    checklist, comment, chat, attachment, pending action, notification, reminder log, photo,
-                   group message and group read (project group chats), nudge
+                   group message, group read, chat media and group reaction (project group chats), nudge,
+                   material and material chunk (course slides for Study)
   services.py      business rules: permissions, tasks, assignees, activity log, notifications
   ai.py            assistant: context, tools (TOOLS), approval flow, plan check, reply tidying
   architect.py     "plan a project from an idea": design call, then deterministic scheduling
@@ -66,19 +68,25 @@ backend/app/
   roast.py, roast_lines.py   hand-written Franko roasts (paused, see below)
   push.py          notify() saves to the inbox and sends Web Push
   photos.py        photo resizing (Pillow, WebP, no metadata) and signed photo links
-  groupchat.py     project group chats: messages, unread, mute, Khotta when summoned, its cards
+  groupchat.py     project group chats: messages, voice notes, photos, files, replies, reactions, unsend,
+                   unread, mute, Khotta when summoned, its cards, voice note or message to tasks
+  realtime.py      the WebSocket hub: tells project members their chat changed, relays typing
+  study.py         course material: split by page or slide, BM25 search, cited answers, checked quizzes
+  social.py        Sign in with Google and Apple: verifies the provider's ID token
   nudges.py        nudge a teammate about a task, once a day per task and person
   migrate.py       forward-only column migrations and backfills
-  routers/         auth_routes, projects, team, photos, chats, assistant, notifications, mcp (AI connector)
+  routers/         auth_routes, projects, team, photos, chats, study, assistant, notifications, mcp (AI connector)
 backend/tests/test_app.py   all backend tests (pytest)
 frontend/src/
-  pages/           Today, Projects, ProjectBoard, Chats, GroupChat, ChatInfo, Team, Assistant, Inbox, Profile, Settings, Login,
+  pages/           Today, Projects, ProjectBoard, Study, Chats, GroupChat, ChatInfo, Team, Assistant, Inbox, Profile, Settings, Login,
                    TaskList (/tasks/today|overdue|mine|review: the Projects tiles as pages)
   TaskSheet.tsx    a task: view (progress, steps, comments) and the edit form (people, dates, deps)
   Timeline.tsx     Gantt view with dependencies and critical path
   components.tsx   shared UI: TaskRow, Avatar, AvatarStack, assigneesOf, Sheet
   api.ts           API types and fetch helper; Rich.tsx renders assistant replies
   useRecorder.ts   mic recording with live transcript snapshots; push.ts for notifications
+  realtime.ts      the app's WebSocket: reconnects with backoff, onLive() listeners, sendTyping()
+  social.ts        loads Google's and Apple's sign-in scripts and buttons, returns the ID token
   theme.ts         Appearance choice (System, Light, Dark)
   covers.ts        default project covers (SVG, seeded by project id)
 ```
@@ -89,7 +97,9 @@ frontend/src/
   (`:root` for light, `:root[data-theme="dark"]` for dark). Light is the default. Settings →
   Appearance picks Light, Dark or Automatic per device (`theme.ts`, localStorage `khotta.theme`:
   light, dark or system); a small script in `index.html` sets `data-theme` and the theme-color
-  before the page draws, and follows the phone only when the choice is Automatic. In dark the tab bar is "deep glass": nearly solid navy with no
+  before the page draws, and follows the phone only when the choice is Automatic. Each page's top has a slight coral warmth
+  (`--wash`, #FDEFE6 light, #1A1A2C dark, fading into `--bg` by 320 px; the status bar color matches
+  it). In dark the tab bar is "deep glass": nearly solid navy with no
   glossy gradient and a faint cream lens. Use the variables, not hex
   values, so both modes work; in SVG pass theme colors through `style` (for example
   `style={{ stroke: 'var(--link)' }}`), not presentation attributes. Navy (`--tint`, `--hero`) is the
@@ -108,7 +118,7 @@ frontend/src/
   tab uses `.lit`, because NavLink adds its own `.active`). Taps and the keyboard still work. Today's title row has the bell (Notifications), a gear (Settings) and your photo
   (Profile). Profile and Settings are separate pages: Profile (`pages/Profile.tsx`) is your photo,
   name, stats (`GET /api/auth/me/stats`), your projects, Change password
-  (`POST /api/auth/me/password`, needs the current one) and Sign out; Settings is Khotta,
+  (`POST /api/auth/me/password`, needs the current one unless the account has none yet) and Sign out; Settings is Khotta,
   notifications, appearance, roasts and the AI connector, with a row that opens Profile. Chats (`pages/Chats.tsx`) lists
   Khotta pinned, then each project. Write `-webkit-backdrop-filter` before `backdrop-filter`:
   the minifier keeps only the last of the two.
@@ -137,7 +147,19 @@ frontend/src/
   turns into send when there's text.
 
 - **Group chats.** Every project has one (`/chats/:id`, `GET/POST /api/projects/{id}/chat`), for
-  everyone in the project. The app polls every 4 s; opening a chat marks it read
+  everyone in the project. Instant updates come over the WebSocket (`realtime.chat_changed` after every
+  change; the app then reloads the chat); without it the app polls every 4 s, with it every 30 s. The
+  hub lives in one process, which fits one Render instance; more instances need Redis or Postgres
+  LISTEN/NOTIFY. Messages have a `kind` (text, voice, photo, file), `reply_to_id`, `reactions` (one per
+  person, 8 emoji in `groupchat.REACTIONS`) and `deleted` ("Delete for everyone", author only, drops the
+  file). Media: `POST /api/projects/{id}/chat/media` (form: file, kind, caption, reply_to, duration);
+  photos are re-encoded to WebP at 1600 px with no metadata; voice notes are written out by Whisper into
+  `transcript` (a failed transcript never blocks the note); files up to 15 MB. Media is served from a
+  signed link `/api/chat-media/{id}?s=` with Range support (iPhone audio needs it); only images, PDFs and
+  audio show inline, everything else downloads as `application/octet-stream` so an uploaded page can't
+  run on our site. Press and hold (or right-click) a message for reactions, Reply, Copy, Make tasks from
+  this, Add to study material and Delete. `POST .../chat/messages/{mid}/tasks` turns a voice note or a
+  long message into a Khotta card of proposed tasks. Opening a chat marks it read
   (`group_reads.last_read_id`) and shows "New messages". Unread counts come from `GET /api/chats`
   and `/api/chats/unread` (the Chats tab badge). Each person can mute a chat; a message pushes to
   everyone else who hasn't muted it, and an @Name mention also lands in that person's inbox.
@@ -150,6 +172,26 @@ frontend/src/
   in the project approves them (`/api/chat-actions/{id}/approve`, run with the approver's own
   permissions). Catch-up sends it the messages the asker hadn't read. If the AI fails, the person's
   message stays and the app shows the error; nothing is posted for Khotta. Find a time is "Soon".
+- **Study.** `/projects/:id/study` (Study in the project's view switch, and the book icon in its
+  chat). Anyone in the project adds slides (`POST /api/projects/{id}/study/materials`: PDF up to 400
+  pages, .pptx, .docx, text), or a file from the chat (`.../materials/from-chat/{mid}`). `study.py`
+  splits them by page or slide into `material_chunks` and searches with BM25 (cached per project).
+  Ask (`.../study/ask`): finds the slides, rewrites Arabic or Franko questions into English search
+  words when the plain search is weak, and answers only from numbered sources with [n] citations,
+  saying when the slides don't cover it. Quiz (`.../study/quiz`, 3 to 10 questions, optional topic):
+  a forced tool call writes questions, a second strict pass checks each answer against the same
+  sources, and questions it can't settle are dropped. Khotta in the group chat also gets matching
+  slides as sources when a question clearly fits them. These calls use the smart model (Claude
+  Sonnet when `ANTHROPIC_API_KEY` is set). The project deadline shows as the exam date.
+- **Sign in with Google and Apple.** `GET /api/auth/providers` says which buttons to show (client
+  ids are public). The phone gets an ID token from Google Identity Services or Sign in with Apple JS
+  (popup) and sends it to `POST /api/auth/social`; `social.verify` checks the signature against the
+  provider's keys, the audience, issuer and expiry. Known sub signs in; a verified email that already
+  has an account gets linked (`User.google_sub` / `apple_sub`); someone new gets 409 and the app asks
+  for the team code. Social-only accounts have an empty `password_hash`: password sign-in explains
+  itself, and Profile offers "Set a password" without a current one. Apple needs a paid Apple
+  Developer Program membership, a Services ID with the domain and `https://khotta.onrender.com/login`
+  as return URL. Neither has been tried on a real iPhone Home Screen app yet.
 - **Nudge.** Anyone in the project can nudge someone on a task who hasn't finished their part
   (`POST /api/tasks/{id}/nudge {user_id}`, `nudges.py`): from the task sheet's progress card or the
   Today countdown card. One nudge per task and person a day, whoever sends it (429 after that;
@@ -212,7 +254,12 @@ cd frontend && npm run dev                             # app on :5173, proxies /
 
 ## Known limits
 
+- Groq shut down `meta-llama/llama-4-scout-17b-16e-instruct` on July 17, 2026, and no Groq production
+  model reads images now, so `AI_VISION_MODEL` fails: reading photos of briefs works only with
+  `ANTHROPIC_API_KEY` set (Claude reads them). Slides as PDF or .pptx don't need it.
+- The WebSocket hub is in memory in one process. Render free restarts drop sockets; the app reconnects.
 - Groq free tier limits: gpt-oss-120b has a small tokens-per-minute budget, so long planning
   calls can hit 429 and fall back to the second model.
 - Render free sleeps when idle; the cron ping keeps it awake. Cold starts take about a minute.
 - No App Store app. iPhone push works only from the Home Screen app (iOS 16.4 or later).
+- Roadmap, handoff notes and screenshot tools: `docs/ROADMAP.md`, `docs/HANDOFF.md`, `tools/`.

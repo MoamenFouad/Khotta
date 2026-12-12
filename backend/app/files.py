@@ -40,13 +40,13 @@ def _ext(name: str) -> str:
     return m.group(0).lower() if m else ""
 
 
-def _pdf(data: bytes) -> tuple[str, str]:
+def _pdf(data: bytes, max_pages: int = 60) -> tuple[str, str]:
     from pypdf import PdfReader
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
             reader.decrypt("")
-        pages = [p.extract_text() or "" for p in reader.pages[:60]]
+        pages = [p.extract_text() or "" for p in reader.pages[:max_pages]]
     except Exception as e:  # pypdf raises many kinds of errors on broken files
         raise FileError("That PDF couldn't be read. Try exporting it again.") from e
     text = "\n\n".join(f"[page {i + 1}]\n{t.strip()}" for i, t in enumerate(pages) if t.strip())
@@ -138,7 +138,7 @@ def _image(data: bytes, content_type: str) -> tuple[str, str]:
     return text, "image"
 
 
-def extract(filename: str, data: bytes, content_type: str = "") -> tuple[str, str]:
+def extract(filename: str, data: bytes, content_type: str = "", max_pages: int = 60) -> tuple[str, str]:
     """Returns (text, kind)."""
     if not data:
         raise FileError("That file is empty.")
@@ -147,7 +147,7 @@ def extract(filename: str, data: bytes, content_type: str = "") -> tuple[str, st
     ext = _ext(filename)
     ct = (content_type or "").lower()
     if ext == ".pdf" or ct == "application/pdf":
-        text, kind = _pdf(data)
+        text, kind = _pdf(data, max_pages)
     elif ext == ".docx":
         text, kind = _docx(data)
     elif ext == ".pptx":

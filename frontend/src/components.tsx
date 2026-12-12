@@ -33,6 +33,12 @@ export const I = {
   more: ({ size = 20 }: IconProps) => sv(size, <><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></>, true),
   trash: ({ size = 20 }: IconProps) => sv(size, <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />),
   mic: ({ size = 26, color }: IconProps) => sv(size, <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" />, true, color),
+  clip: ({ size = 22 }: IconProps) => sv(size, <path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6" strokeWidth="1.6" />),
+  reply: ({ size = 18 }: IconProps) => sv(size, <path d="M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6" strokeWidth="1.8" />),
+  pause: ({ size = 16 }: IconProps) => sv(size, <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />, true),
+  doc: ({ size = 22 }: IconProps) => sv(size, <><path d="M6 3h8l4 4v14H6z" strokeWidth="1.6" /><path d="M14 3v4h4M9 12h6M9 16h6" strokeWidth="1.6" /></>),
+  book: ({ size = 22 }: IconProps) => sv(size, <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5" strokeWidth="1.6" />),
+  copy: ({ size = 18 }: IconProps) => sv(size, <><rect x="8" y="8" width="12" height="12" rx="2" strokeWidth="1.8" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" strokeWidth="1.8" /></>),
   camera: ({ size = 18 }: IconProps) => sv(size, <><path d="M4 8h3l2-3h6l2 3h3v11H4Z" /><circle cx="12" cy="13" r="3.5" /></>),
   sparkle: ({ size = 18, color = '#fff' }: IconProps) => sv(size, <path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2Zm6 12 .9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9L18 14Z" />, true, color),
   flag: ({ size = 18, color = '#E8912D' }: IconProps) => sv(size, <path d="M5 3h2v18H5zM7 4h11l-2.5 4L18 12H7z" />, true, color),
@@ -78,7 +84,7 @@ export async function uploadPhoto<T>(path: string, file: File): Promise<T> {
 }
 
 /** Phone photos are several MB; send at most 1600 px so uploads are quick. The server crops and resizes again. */
-async function shrinkPhoto(file: File, max = 1600): Promise<Blob> {
+export async function shrinkPhoto(file: File, max = 1600): Promise<Blob> {
   try {
     if (!('createImageBitmap' in window) || file.size < 400_000) return file
     const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })

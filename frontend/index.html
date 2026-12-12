@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
     <title>Khotta</title>
     <meta name="description" content="Your team’s plan: who does what, and by when" />
-    <meta name="theme-color" content="#FBF5EC" />
+    <meta name="theme-color" content="#FDEFE6" />
     <meta name="color-scheme" content="light dark" />
     <script>
       // Light (the default), Dark or System (follows the phone), picked in Settings and kept on this device.
@@ -17,7 +17,7 @@
           var dark = pick === 'dark' || (pick === 'system' && mq.matches)
           document.documentElement.dataset.theme = dark ? 'dark' : 'light'
           var m = document.querySelector('meta[name="theme-color"]')
-          if (m) m.setAttribute('content', dark ? '#0B1222' : '#FBF5EC')
+          if (m) m.setAttribute('content', dark ? '#1A1A2C' : '#FDEFE6')
         }
         window.khottaTheme = apply
         apply()

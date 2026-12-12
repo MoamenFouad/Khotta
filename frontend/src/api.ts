@@ -12,6 +12,9 @@ export interface Me {
   roast_ok: boolean
   roast_level: 'mild' | 'spicy'
   roasts_available: boolean  // false while roasts are paused
+  has_password?: boolean     // false for people who joined with Google or Apple
+  google?: boolean
+  apple?: boolean
   remind_every: number   // hours between reminders, 0 = off
   quiet_start: number    // local hour
   quiet_end: number
@@ -213,16 +216,30 @@ export interface ActivityItem {
 
 /** A project's group chat. */
 export interface ChatSettings { khotta: boolean; mode: 'mention' | 'ideas'; ideas: boolean; tasks: boolean; catchup: boolean }
+export interface ChatMedia {
+  url: string; kind: 'voice' | 'photo' | 'file'; mime: string; filename: string; size: number
+  duration: number | null; width: number | null; height: number | null
+}
 export interface GroupMsg {
   id: number
   user_id: number | null      // null: Khotta wrote it
   khotta: boolean
   asked_by: number | null     // who summoned Khotta
-  body: string
+  kind: 'text' | 'voice' | 'photo' | 'file'
+  body: string                // text, or a photo's caption, or a file's name
+  deleted: boolean
+  transcript: string | null   // what a voice note says
+  media: ChatMedia | null
+  reply: { id: number; user_id: number | null; kind: string; text: string } | null
+  reactions: { emoji: string; user_ids: number[] }[]
   created_at: string
   actions: Action[]
 }
-export interface GroupChat { settings: ChatSettings; muted: boolean; last_read: number; messages: GroupMsg[] }
+export interface GroupChat { settings: ChatSettings; muted: boolean; last_read: number; reactions: string[]; messages: GroupMsg[] }
+export interface StudySource { n: number; material_id: number; filename: string; page: number; where: string; cited: boolean; snippet: string }
+export interface Material { id: number; filename: string; kind: string; pages: number; added_by: string | null; user_id: number | null; created_at: string }
+export interface Study { project_id: number; name: string; exam_at: string | null; materials: Material[]; brain: string }
+export interface QuizQ { question: string; options: string[]; answer: number; explain: string; source: number; where: string | null }
 export interface ChatListItem {
   project_id: number; name: string; thumb_url: string | null
   last: { body: string; who: string; at: string } | null

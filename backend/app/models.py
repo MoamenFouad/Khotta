@@ -42,6 +42,8 @@ class User(Base):
     quiet_end: Mapped[int] = mapped_column(Integer, default=9)     # ...until this one
     mcp_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)  # Claude connector link
     photo_version: Mapped[int] = mapped_column(Integer, default=0)  # 0 = no photo, shows a letter
+    google_sub: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)  # Sign in with Google
+    apple_sub: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)   # Sign in with Apple
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -285,7 +287,59 @@ class GroupMessage(Base):
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     asked_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     body: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(10), default="text")  # text | voice | photo | file
+    media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)       # chat_media.id
+    reply_to_id: Mapped[int | None] = mapped_column(Integer, nullable=True)    # the message this answers
+    transcript: Mapped[str | None] = mapped_column(Text, nullable=True)        # what a voice note says
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False)              # unsent by its author
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ChatMedia(Base):
+    """A voice note, photo or file sent in a group chat. Served from a signed link."""
+    __tablename__ = "chat_media"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(10))  # voice | photo | file
+    mime: Mapped[str] = mapped_column(String(100))
+    filename: Mapped[str] = mapped_column(String(200), default="")
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    duration: Mapped[float | None] = mapped_column(Float, nullable=True)  # seconds, voice notes
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class GroupReaction(Base):
+    """One reaction per person per message, like WhatsApp."""
+    __tablename__ = "group_reactions"
+    message_id: Mapped[int] = mapped_column(ForeignKey("group_messages.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    emoji: Mapped[str] = mapped_column(String(16))
+
+
+class Material(Base):
+    """Course material (slides, notes) a squad added to a project, read into text once."""
+    __tablename__ = "materials"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    filename: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(60), default="")  # "PDF, 30 pages", "slides, 42"
+    pages: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class MaterialChunk(Base):
+    """A page or slide of course material: what the study search looks through."""
+    __tablename__ = "material_chunks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey("materials.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[int] = mapped_column(Integer, index=True)
+    page: Mapped[int] = mapped_column(Integer, default=0)  # page or slide number, 0 when the file has none
+    text: Mapped[str] = mapped_column(Text)
 
 
 class GroupRead(Base):

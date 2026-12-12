@@ -30,6 +30,13 @@ COLUMNS = [
     ("projects", "chat_tasks", "BOOLEAN DEFAULT TRUE"),
     ("projects", "chat_catchup", "BOOLEAN DEFAULT TRUE"),
     ("pending_actions", "group_message_id", "INTEGER"),
+    ("users", "google_sub", "VARCHAR(64)"),
+    ("users", "apple_sub", "VARCHAR(64)"),
+    ("group_messages", "kind", "VARCHAR(10) DEFAULT 'text'"),
+    ("group_messages", "media_id", "INTEGER"),
+    ("group_messages", "reply_to_id", "INTEGER"),
+    ("group_messages", "transcript", "TEXT"),
+    ("group_messages", "deleted", "BOOLEAN DEFAULT FALSE"),
 ]
 
 

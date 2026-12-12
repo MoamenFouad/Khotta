@@ -11,6 +11,7 @@ import Login from './pages/Login'
 import ProjectBoard from './pages/ProjectBoard'
 import Projects from './pages/Projects'
 import Settings from './pages/Settings'
+import Study from './pages/Study'
 import TaskList from './pages/TaskList'
 import Team from './pages/Team'
 import Today from './pages/Today'
@@ -144,6 +145,7 @@ function Shell() {
             <Route path="/" element={<Today />} />
             <Route path="/projects" element={<Projects />} />
             <Route path="/projects/:id" element={<ProjectBoard />} />
+            <Route path="/projects/:id/study" element={<Study />} />
             <Route path="/tasks/:view" element={<TaskList />} />
             <Route path="/team" element={<Team />} />
             <Route path="/chats" element={<Chats />} />

@@ -118,6 +118,11 @@ def delete_project(project_id: int, user: User = Depends(current_user), db: Sess
     p = S.get_project(db, project_id, user, admin=True)
     from .photos import drop_project_photos
     drop_project_photos(db, p.id)
+    # Chat files and course material are big; remove them explicitly (SQLite doesn't cascade).
+    from sqlalchemy import delete as sql_delete
+    from ..models import ChatMedia, Material, MaterialChunk
+    for model in (MaterialChunk, Material, ChatMedia):
+        db.execute(sql_delete(model).where(model.project_id == p.id))
     db.delete(p)
     db.commit()
     return {"ok": True}

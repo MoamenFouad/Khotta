@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     jwt_days: int = 30
     # People need this code to sign up. Keeps strangers out while it is just the team.
     invite_code: str = "khotta"
+    # Sign in with Google (an OAuth web client id) and Apple (a Services ID). Empty hides the button.
+    google_client_id: str = ""
+    apple_client_id: str = ""
 
     # AI (any OpenAI-compatible provider; defaults to Groq free tier)
     ai_api_key: str = ""

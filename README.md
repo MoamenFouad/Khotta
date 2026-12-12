@@ -20,8 +20,16 @@ deadlines and dependencies, then reminds everyone with push notifications.
   (follow the phone or pick one in Settings), and a Liquid Glass tab bar: Today, Projects, Chats, Team and the mic.
 - **Nudge.** Someone's part still open? Tap Nudge under their name. They get a friendly push that says
   which task and how long is left, at most once a day per task.
-- **Group chats.** Every project has a chat for its people. Type @Khotta for ideas, a catch-up on what
-  you missed, or to turn a plan into tasks that anyone in the chat can add. Mute a chat any time.
+- **Group chats.** Every project has a chat for its people, with voice notes, photos, files, replies,
+  reactions, "Delete for everyone", typing dots and instant delivery. Type @Khotta for ideas, a catch-up on
+  what you missed, or to turn a plan into tasks that anyone in the chat can add. Mute a chat any time.
+- **Voice note to tasks.** Send a voice note (or paste a long message, like a doctor's announcement from
+  WhatsApp) and tap "Make tasks from this": Khotta proposes tasks with owners, dates and dependencies, and
+  anyone in the project approves them.
+- **Study.** Add the course slides to a project once. Ask them questions in English, Arabic or Franko and get
+  answers that cite the slide they came from, or take a quiz whose answers were checked against the slides.
+- **Sign in with Google or Apple.** Set `GOOGLE_CLIENT_ID` and `APPLE_CLIENT_ID` and the buttons appear.
+  New people still need the team code once; an existing email is linked to its account.
 - **Photos.** Add your own photo in Settings, and anyone in a project can give it a photo. Until
   then, people and projects show a letter.
 - **Roasts 🔥 (coming soon).** Opt-in roasts in Egyptian Franko when someone goes quiet with tasks

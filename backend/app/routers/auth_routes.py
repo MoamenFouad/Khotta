@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import social
 from ..auth import current_user, hash_password, make_token, verify_password
 from ..config import get_settings
 from ..db import get_db
@@ -47,7 +48,23 @@ def me_out(u: User) -> dict:
             "roasts_available": get_settings().roasts_enabled,
             "remind_every": u.remind_every if u.remind_every is not None else 4,
             "quiet_start": u.quiet_start if u.quiet_start is not None else 23,
-            "quiet_end": u.quiet_end if u.quiet_end is not None else 9}
+            "quiet_end": u.quiet_end if u.quiet_end is not None else 9,
+            "has_password": bool(u.password_hash), "google": bool(u.google_sub), "apple": bool(u.apple_sub)}
+
+
+def _workspace_for(db: Session, code: str) -> tuple[Workspace, str]:
+    """The team an invite code opens, and the role a new person gets in it."""
+    code = (code or "").strip()
+    ws = db.scalar(select(Workspace).where(Workspace.invite_code == code)) if code else None
+    if ws is not None:
+        return ws, "member"
+    # First person to use the server's invite code creates the team.
+    if not code or code != get_settings().invite_code:
+        raise HTTPException(400, "Wrong invite code, ask your team admin for it")
+    ws = Workspace(name="Our team", invite_code=code)
+    db.add(ws)
+    db.flush()
+    return ws, "owner"
 
 
 @router.post("/register")
@@ -56,19 +73,7 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
     if db.scalar(select(User).where(func.lower(User.email) == email)):
         raise HTTPException(400, "This email already has an account, sign in instead")
 
-    code = body.invite_code.strip()
-    ws = db.scalar(select(Workspace).where(Workspace.invite_code == code))
-    if ws is None:
-        # First person to use the server's invite code creates the team.
-        if code != get_settings().invite_code:
-            raise HTTPException(400, "Wrong invite code, ask your team admin for it")
-        ws = Workspace(name="Our team", invite_code=code)
-        db.add(ws)
-        db.flush()
-        role = "owner"
-    else:
-        role = "member"
-
+    ws, role = _workspace_for(db, body.invite_code)
     u = User(name=body.name.strip(), email=email, password_hash=hash_password(body.password),
              timezone=get_settings().default_timezone)
     db.add(u)
@@ -81,8 +86,52 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
 @router.post("/login")
 def login(body: LoginIn, db: Session = Depends(get_db)):
     u = db.scalar(select(User).where(func.lower(User.email) == body.email.strip().lower()))
+    if u is not None and not u.password_hash:
+        raise HTTPException(400, "This account signs in with Google or Apple. Use that button, or set a password in Profile.")
     if not u or not verify_password(body.password, u.password_hash):
         raise HTTPException(400, "Email or password is wrong")
+    return {"token": make_token(u.id), "user": me_out(u)}
+
+
+class SocialIn(BaseModel):
+    provider: str                  # google | apple
+    id_token: str = Field(min_length=20, max_length=8000)
+    invite_code: str | None = None  # only needed the first time, to join the team
+    name: str | None = None         # Apple sends the name to the page once, not in the token
+
+
+@router.get("/providers")
+def providers():
+    """Which sign-in buttons to show. Client ids are public by design."""
+    return {"google": social.client_id("google") or None, "apple": social.client_id("apple") or None}
+
+
+@router.post("/social")
+def social_sign_in(body: SocialIn, db: Session = Depends(get_db)):
+    """Sign in with Google or Apple. Links to an existing account with the same verified email."""
+    try:
+        claims = social.verify(body.provider, body.id_token)
+    except social.SocialError as e:
+        raise HTTPException(e.status, e.message)
+    col = User.google_sub if body.provider == "google" else User.apple_sub
+    u = db.scalar(select(User).where(col == claims["sub"]))
+    if u is None and claims["email"] and claims["email_verified"]:
+        u = db.scalar(select(User).where(func.lower(User.email) == claims["email"]))
+        if u is not None:
+            setattr(u, col.key, claims["sub"])
+    if u is None:
+        if not claims["email"]:
+            raise HTTPException(400, "Share your email when you sign in, so your team can find you")
+        if not (body.invite_code or "").strip():
+            raise HTTPException(409, "New here? Enter your team's invite code to join")
+        ws, role = _workspace_for(db, body.invite_code)
+        name = (claims["name"] or (body.name or "").strip() or claims["email"].split("@")[0])[:80]
+        u = User(name=name, email=claims["email"], password_hash="", timezone=get_settings().default_timezone)
+        setattr(u, col.key, claims["sub"])
+        db.add(u)
+        db.flush()
+        db.add(WorkspaceMember(workspace_id=ws.id, user_id=u.id, role=role))
+    db.commit()
     return {"token": make_token(u.id), "user": me_out(u)}
 
 
@@ -129,13 +178,14 @@ def update_me(body: SettingsIn, user: User = Depends(current_user), db: Session 
 
 
 class PasswordIn(BaseModel):
-    current: str
+    current: str = ""
     new: str = Field(min_length=6, max_length=200)
 
 
 @router.post("/me/password")
 def change_password(body: PasswordIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    if not verify_password(body.current, user.password_hash):
+    # People who joined with Google or Apple have no password yet; they can set one without a current one.
+    if user.password_hash and not verify_password(body.current, user.password_hash):
         raise HTTPException(400, "Your current password isn't right")
     user.password_hash = hash_password(body.new)
     db.commit()

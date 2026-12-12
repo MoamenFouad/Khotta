@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { api, setUnauthorizedHandler, token, type Me, type Team } from './api'
+import { onLive, startLive, stopLive } from './realtime'
 
 interface Ctx {
   me: Me | null
@@ -29,6 +30,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [chatUnread, setChatUnread] = useState(0)
 
   const signOut = useCallback(() => {
+    stopLive()
     token.clear()
     setMe(null)
     setTeam(null)
@@ -56,7 +58,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const onFocus = () => { if (document.visibilityState === 'visible') { refreshUnread(); refreshTeam() } }
     document.addEventListener('visibilitychange', onFocus)
     const tick = window.setInterval(() => { if (document.visibilityState === 'visible') refreshUnread() }, 45000)
-    return () => { document.removeEventListener('visibilitychange', onFocus); clearInterval(tick) }
+    startLive()
+    let soon = 0
+    const off = onLive((e) => {
+      if (e.type !== 'chat') return
+      clearTimeout(soon)
+      soon = window.setTimeout(refreshUnread, 400) // a burst of changes refreshes once
+    })
+    return () => { document.removeEventListener('visibilitychange', onFocus); clearInterval(tick); off(); clearTimeout(soon) }
   }, [me, refreshTeam, refreshUnread])
 
   const toast = useCallback((msg: string) => {

@@ -37,7 +37,8 @@ export default function Profile() {
     setBusy(true)
     try {
       await api('/api/auth/me/password', { body: { current: cur, new: next } })
-      toast('Password changed'); setCur(''); setNext(''); setPwOpen(false)
+      toast('Password saved'); setCur(''); setNext(''); setPwOpen(false)
+      if (me && me.has_password === false) setMe({ ...me, has_password: true })
     } catch (err) { toast((err as Error).message) } finally { setBusy(false) }
   }
 
@@ -104,11 +105,11 @@ export default function Profile() {
         <p className="lbl">Account</p>
         <div className="list">
           <button className="row" onClick={() => setPwOpen(!pwOpen)} aria-expanded={pwOpen}>
-            <span className="grow">Change password</span><I.chev />
+            <span className="grow">{me.has_password === false ? 'Set a password' : 'Change password'}</span><I.chev />
           </button>
           {pwOpen && (
             <form className="pw-form" onSubmit={changePassword}>
-              <input className="field2" type="password" autoComplete="current-password" placeholder="Current password" value={cur} onChange={(e) => setCur(e.target.value)} required />
+              {me.has_password !== false && <input className="field2" type="password" autoComplete="current-password" placeholder="Current password" value={cur} onChange={(e) => setCur(e.target.value)} required />}
               <input className="field2" type="password" autoComplete="new-password" placeholder="New password, 6 characters or more" minLength={6} value={next} onChange={(e) => setNext(e.target.value)} required />
               <button className="btn primary" disabled={busy}>Save password</button>
             </form>

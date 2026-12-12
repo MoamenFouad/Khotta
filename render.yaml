@@ -25,3 +25,7 @@ services:
         generateValue: true
       - key: DEFAULT_TIMEZONE
         value: Africa/Cairo
+      - key: GOOGLE_CLIENT_ID
+        sync: false # Google OAuth web client id; empty hides "Continue with Google"
+      - key: APPLE_CLIENT_ID
+        sync: false # Apple Services ID; empty hides "Continue with Apple"

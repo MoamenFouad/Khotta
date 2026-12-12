@@ -994,7 +994,7 @@ def test_app_shell_uses_the_khotta_look():
     # Light, Dark or System: chosen in Settings, applied in the page head before anything draws.
     script = head.index("khotta.theme")
     assert script < head.index("/src/main.tsx")
-    assert "prefers-color-scheme: dark" in head and "#0B1222" in head
+    assert "prefers-color-scheme: dark" in head and "#1A1A2C" in head and "#FDEFE6" in head  # status bar matches the warm top wash
 
     css = (web / "src" / "index.css").read_text(encoding="utf-8")
     assert ':root[data-theme="dark"] {' in css
@@ -1383,3 +1383,282 @@ def test_nudge_needs_the_project(c, team):
     assert r.status_code == 200
     body = c.get("/api/notifications", headers=H(ya["token"])).json()["items"][0]["body"]
     assert body == "Solo has no due date yet."
+
+
+# ---------- chat basics: voice notes, photos, files, replies, reactions, unsend ----------
+
+def _png(w=40, h=20):
+    import io as _io
+    from PIL import Image
+    buf = _io.BytesIO()
+    Image.new("RGB", (w, h), (255, 111, 89)).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_chat_media_replies_reactions_and_unsend(c, team, monkeypatch):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = _chat_project(c, team, "Media chat")
+    monkeypatch.setattr(ai, "transcribe", lambda *a, **k: "Yassin hy3mel el slides w Mo el report")
+
+    # Voice note: stored, written out, and playable with Range requests (iPhone needs them).
+    voice = bytes(range(256)) * 20
+    r = c.post(f"/api/projects/{pid}/chat/media", headers=H(mo["token"]),
+               files={"file": ("voice.m4a", voice, "audio/mp4")}, data={"kind": "voice", "duration": "4.2"})
+    assert r.status_code == 200, r.text
+    v = r.json()["message"]
+    assert v["kind"] == "voice" and v["transcript"].startswith("Yassin") and v["media"]["duration"] == 4.2
+    url = v["media"]["url"]
+    full = c.get(url)
+    assert full.status_code == 200 and full.content == voice and full.headers["content-type"] == "audio/mp4"
+    part = c.get(url, headers={"Range": "bytes=0-99"})
+    assert part.status_code == 206 and len(part.content) == 100 and part.headers["content-range"] == f"bytes 0-99/{len(voice)}"
+    assert c.get(url.split("?")[0] + "?s=bad").status_code == 404
+
+    # A failed transcript never blocks the voice note.
+    def broken(*a, **k):
+        raise ai.AIError(429, "busy")
+    monkeypatch.setattr(ai, "transcribe", broken)
+    v2 = c.post(f"/api/projects/{pid}/chat/media", headers=H(ya["token"]),
+                files={"file": ("v.webm", voice, "audio/webm")}, data={"kind": "voice"}).json()["message"]
+    assert v2["kind"] == "voice" and v2["transcript"] is None
+
+    # Photo: re-encoded to WebP and shrunk; a reply to the voice note.
+    p = c.post(f"/api/projects/{pid}/chat/media", headers=H(ya["token"]),
+               files={"file": ("board.png", _png(3200, 1600), "image/png")},
+               data={"kind": "photo", "caption": "el whiteboard", "reply_to": str(v["id"])}).json()["message"]
+    assert p["media"]["mime"] == "image/webp" and p["media"]["width"] == 1600 and p["media"]["height"] == 800
+    assert p["body"] == "el whiteboard" and p["reply"]["id"] == v["id"] and p["reply"]["text"].startswith("Voice note")
+    assert c.get(p["media"]["url"]).content[:4] == b"RIFF"
+
+    # A file that could run as a page is only ever downloaded, never shown on our site.
+    f = c.post(f"/api/projects/{pid}/chat/media", headers=H(mo["token"]),
+               files={"file": ("x.html", b"<script>alert(1)</script>", "text/html")}, data={"kind": "file"}).json()["message"]
+    got = c.get(f["media"]["url"])
+    assert got.headers["content-type"] == "application/octet-stream" and got.headers["content-disposition"].startswith("attachment")
+    assert got.headers["x-content-type-options"] == "nosniff"
+
+    # Text reply; people outside the project can't post, react or read the chat.
+    t = c.post(f"/api/projects/{pid}/chat", headers=H(ya["token"]), json={"body": "tamam", "reply_to": p["id"]}).json()["message"]
+    assert t["reply"]["text"] == "Photo: el whiteboard"
+    assert c.post(f"/api/projects/{pid}/chat/media", headers=H(no["token"]),
+                  files={"file": ("a.png", _png(), "image/png")}, data={"kind": "photo"}).status_code == 403
+
+    # Reactions: one per person, change it, take it back.
+    rr = c.post(f"/api/projects/{pid}/chat/messages/{t['id']}/react", headers=H(mo["token"]), json={"emoji": "👍"}).json()
+    assert rr["reactions"] == [{"emoji": "👍", "user_ids": [mo["id"]]}]
+    rr = c.post(f"/api/projects/{pid}/chat/messages/{t['id']}/react", headers=H(mo["token"]), json={"emoji": "🔥"}).json()
+    assert rr["reactions"] == [{"emoji": "🔥", "user_ids": [mo["id"]]}]
+    assert c.post(f"/api/projects/{pid}/chat/messages/{t['id']}/react", headers=H(mo["token"]), json={"emoji": "🍕"}).status_code == 400
+    assert c.post(f"/api/projects/{pid}/chat/messages/{t['id']}/react", headers=H(no["token"]), json={"emoji": "👍"}).status_code == 403
+    rr = c.post(f"/api/projects/{pid}/chat/messages/{t['id']}/react", headers=H(mo["token"]), json={"emoji": None}).json()
+    assert rr["reactions"] == []
+
+    # Unsend: only the author; the file goes too.
+    assert c.delete(f"/api/projects/{pid}/chat/messages/{p['id']}", headers=H(mo["token"])).status_code == 403
+    d = c.delete(f"/api/projects/{pid}/chat/messages/{p['id']}", headers=H(ya["token"])).json()
+    assert d["deleted"] and d["media"] is None and d["body"] == ""
+    assert c.get(p["media"]["url"]).status_code == 404
+
+    chats = {x["project_id"]: x for x in c.get("/api/chats", headers=H(mo["token"])).json()}
+    assert chats[pid]["last"]["body"] == "tamam"
+    msgs = c.get(f"/api/projects/{pid}/chat", headers=H(mo["token"])).json()["messages"]
+    assert [m["kind"] for m in msgs] == ["voice", "voice", "photo", "file", "text"]
+
+
+def test_voice_note_to_tasks(c, team, monkeypatch):
+    import json as _j
+    mo, ya = team["Mo"], team["Yassin"]
+    pid = _chat_project(c, team, "Voice tasks")
+    monkeypatch.setattr(ai, "transcribe", lambda *a, **k: "Yassin y3mel el slides le7ad el khamis")
+    seen = []
+
+    def llm(messages, tools, **kw):
+        seen.append((messages, tools, kw))
+        return {"content": "From Mo's voice note:", "tool_calls": [{"id": "a", "type": "function", "function": {
+            "name": "create_task", "arguments": _j.dumps({"project_id": pid, "title": "Make the slides", "assignee_id": ya["id"]})}}]}
+    monkeypatch.setattr(ai, "_chat_completion", llm)
+
+    v = c.post(f"/api/projects/{pid}/chat/media", headers=H(mo["token"]),
+               files={"file": ("v.m4a", b"x" * 2000, "audio/mp4")}, data={"kind": "voice"}).json()["message"]
+    k = c.post(f"/api/projects/{pid}/chat/messages/{v['id']}/tasks", headers=H(ya["token"])).json()["khotta"]
+    assert k["khotta"] and len(k["actions"]) == 1 and k["actions"][0]["status"] == "pending"
+    asked = seen[-1][0][-1]["content"]
+    assert "voice note" in asked and "le7ad el khamis" in asked and seen[-1][2]["smart"] is True
+
+    # A long pasted message works the same way (that's "paste from WhatsApp").
+    pasted = c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "Dr. said: report due Sunday, demo Tuesday"}).json()["message"]
+    assert c.post(f"/api/projects/{pid}/chat/messages/{pasted['id']}/tasks", headers=H(mo["token"])).status_code == 200
+
+    c.patch(f"/api/projects/{pid}/chat/settings", headers=H(mo["token"]), json={"tasks": False})
+    assert c.post(f"/api/projects/{pid}/chat/messages/{v['id']}/tasks", headers=H(mo["token"])).status_code == 400
+
+
+def test_realtime_socket_tells_members(c, team, monkeypatch):
+    import json as _j
+    mo, ya = team["Mo"], team["Yassin"]
+    pid = _chat_project(c, team, "Live chat")
+    with c.websocket_connect("/api/ws") as bad:
+        bad.send_text(_j.dumps({"token": "nope"}))
+        with pytest.raises(Exception):
+            bad.receive_text()
+    with c.websocket_connect("/api/ws") as ws_ya, c.websocket_connect("/api/ws") as ws_mo:
+        ws_ya.send_text(_j.dumps({"token": ya["token"]}))
+        ws_mo.send_text(_j.dumps({"token": mo["token"]}))
+        assert ws_ya.receive_json()["type"] == "ready" and ws_mo.receive_json()["type"] == "ready"
+        c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "yalla"})
+        ev = ws_ya.receive_json()
+        assert ev == {"type": "chat", "project_id": pid, "reason": "message"}
+        assert ws_mo.receive_json()["type"] == "chat"
+        ws_mo.send_text(_j.dumps({"type": "typing", "project_id": pid}))
+        assert ws_ya.receive_json() == {"type": "typing", "project_id": pid, "user_id": mo["id"]}
+        ws_ya.send_text(_j.dumps({"type": "ping"}))
+        assert ws_ya.receive_json() == {"type": "pong"}
+
+
+# ---------- sign in with Google and Apple ----------
+
+def test_social_token_check(monkeypatch):
+    import time as _t
+    import jwt as _jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from app import social
+    from app.config import get_settings
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(get_settings(), "google_client_id", "gid.apps")
+    monkeypatch.setattr(social, "_key", lambda provider, token: key.public_key())
+    now = int(_t.time())
+
+    def tok(**over):
+        claims = {"iss": "https://accounts.google.com", "aud": "gid.apps", "sub": "123", "email": "Sara@Gmail.com",
+                  "email_verified": True, "name": "Sara", "iat": now, "exp": now + 600, **over}
+        return _jwt.encode(claims, key, algorithm="RS256")
+    out = social.verify("google", tok())
+    assert out == {"sub": "123", "email": "sara@gmail.com", "email_verified": True, "name": "Sara"}
+    for bad in (tok(aud="other"), tok(iss="https://evil.example"), tok(exp=now - 3600)):
+        with pytest.raises(social.SocialError):
+            social.verify("google", bad)
+    with pytest.raises(social.SocialError) as e:
+        social.verify("apple", tok())  # Apple isn't set up
+    assert e.value.status == 400
+
+
+def test_social_sign_in_joins_links_and_sets_password(c, team, monkeypatch):
+    from app import social
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "google_client_id", "gid.apps")
+    monkeypatch.setattr(get_settings(), "apple_client_id", "com.khotta.web")
+    assert c.get("/api/auth/providers").json() == {"google": "gid.apps", "apple": "com.khotta.web"}
+    who = {"google": {"sub": "g-1", "email": "amr@gmail.com", "email_verified": True, "name": "Amr"},
+           "apple": {"sub": "a-1", "email": "mo@x.com", "email_verified": True, "name": ""}}
+    monkeypatch.setattr(social, "verify", lambda provider, token: who[provider])
+
+    body = {"provider": "google", "id_token": "x" * 40}
+    r = c.post("/api/auth/social", json=body)
+    assert r.status_code == 409  # new here: needs the team's invite code
+    assert c.post("/api/auth/social", json={**body, "invite_code": "wrong"}).status_code == 400
+    r = c.post("/api/auth/social", json={**body, "invite_code": "team-code"})
+    assert r.status_code == 200 and r.json()["user"]["name"] == "Amr" and r.json()["user"]["has_password"] is False
+    amr = r.json()["user"]["id"]
+    assert c.post("/api/auth/social", json=body).json()["user"]["id"] == amr  # signs in again, no code needed
+    names = [p["name"] for p in c.get("/api/team", headers=H(r.json()["token"])).json()["people"]]
+    assert "Amr" in names and "Mo" in names
+
+    # Password sign-in explains itself; setting a first password needs no current one.
+    assert "Google or Apple" in c.post("/api/auth/login", json={"email": "amr@gmail.com", "password": "whatever"}).json()["detail"]
+    tok = r.json()["token"]
+    assert c.post("/api/auth/me/password", headers=H(tok), json={"new": "newpass1"}).status_code == 200
+    assert c.post("/api/auth/login", json={"email": "amr@gmail.com", "password": "newpass1"}).status_code == 200
+    assert c.post("/api/auth/me/password", headers=H(tok), json={"current": "", "new": "other12"}).status_code == 400
+
+    # Apple with an email that already has an account links to it.
+    r = c.post("/api/auth/social", json={"provider": "apple", "id_token": "y" * 40})
+    assert r.status_code == 200 and r.json()["user"]["id"] == team["Mo"]["id"] and r.json()["user"]["apple"] is True
+
+
+# ---------- course material and exam prep ----------
+
+def _slides(*texts):
+    import io as _io
+    from pptx import Presentation
+    prs = Presentation()
+    for t in texts:
+        s = prs.slides.add_slide(prs.slide_layouts[1])
+        s.shapes.title.text = t.split(":")[0]
+        s.placeholders[1].text = t
+    buf = _io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue()
+
+
+def test_study_material_ask_and_quiz(c, team, monkeypatch):
+    from app import study
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = _chat_project(c, team, "Networks course")
+    deck = _slides("TCP: a reliable, connection oriented transport protocol. It uses a three way handshake (SYN, SYN-ACK, ACK) before sending data.",
+                   "UDP: a connectionless protocol with no handshake and no retransmission, used for streaming and DNS.",
+                   "Routing: OSPF is a link state routing protocol that uses Dijkstra's shortest path algorithm.")
+    r = c.post(f"/api/projects/{pid}/study/materials", headers=H(ya["token"]),
+               files={"file": ("lecture3.pptx", deck, "application/vnd.openxmlformats-officedocument.presentationml.presentation")})
+    assert r.status_code == 200, r.text
+    mid = r.json()["id"]
+    assert r.json()["pages"] == 3 and r.json()["added_by"] == "Yassin"
+    assert c.post(f"/api/projects/{pid}/study/materials", headers=H(no["token"]),
+                  files={"file": ("x.pptx", deck, "application/octet-stream")}).status_code == 403
+    assert c.get(f"/api/projects/{pid}/study", headers=H(mo["token"])).json()["materials"][0]["filename"] == "lecture3.pptx"
+
+    # The search finds the right slide.
+    from app.db import SessionLocal
+    with SessionLocal() as db:
+        hits = study.search(db, pid, "three way handshake")
+    assert hits and hits[0][1].page == 1
+
+    seen = []
+
+    def llm(messages, tools, **kw):
+        seen.append(messages)
+        if "search keywords" in messages[0]["content"]:
+            return {"content": "TCP, handshake, SYN, ACK"}
+        return {"content": "TCP opens with a three way handshake: SYN, SYN-ACK, ACK [1]."}
+    monkeypatch.setattr(ai, "_chat_completion", llm)
+    a = c.post(f"/api/projects/{pid}/study/ask", headers=H(mo["token"]), json={"question": "how does TCP handshake work"}).json()
+    assert "[1]" in a["answer"] and a["sources"][0]["where"] == "lecture3.pptx, slide 1" and a["sources"][0]["cited"]
+    assert "COURSE MATERIAL" in seen[-1][0]["content"] and "Only cite numbers listed" in seen[-1][0]["content"]
+    # Arabic questions get English search words first.
+    seen.clear()
+    a = c.post(f"/api/projects/{pid}/study/ask", headers=H(mo["token"]), json={"question": "ازاي بيحصل الهاندشيك؟"}).json()
+    assert "search keywords" in seen[0][0]["content"] and a["sources"]
+    assert c.post(f"/api/projects/{pid}/study/ask", headers=H(no["token"]), json={"question": "tcp"}).status_code == 403
+
+    # Quiz: written, then checked; a question the checker can't settle is dropped, a wrong key is fixed.
+    calls = []
+
+    def structured(messages, tool):
+        calls.append(tool["function"]["name"])
+        if tool["function"]["name"] == "submit_quiz":
+            return {"questions": [
+                {"question": "What starts a TCP connection?", "options": ["SYN", "FIN", "RST", "PSH"], "answer": 0, "explain": "[1]", "source": 1},
+                {"question": "Which protocol has no handshake?", "options": ["TCP", "UDP", "OSPF", "BGP"], "answer": 0, "explain": "x", "source": 2},
+                {"question": "Ambiguous one?", "options": ["a", "b", "c", "d"], "answer": 1, "explain": "", "source": 3},
+                {"question": "Broken", "options": ["a", "a", "b", "c"], "answer": 0, "explain": "", "source": 1},
+            ]}
+        return {"checks": [{"index": 0, "ok": True, "answer": 0}, {"index": 1, "ok": True, "answer": 1, "note": "UDP has no handshake [2]."},
+                           {"index": 2, "ok": False, "answer": 1}]}
+    monkeypatch.setattr(study, "_structured", structured)
+    q = c.post(f"/api/projects/{pid}/study/quiz", headers=H(mo["token"]), json={"count": 5}).json()
+    assert calls == ["submit_quiz", "submit_checks"] and q["checked"]
+    assert [x["question"] for x in q["questions"]] == ["What starts a TCP connection?", "Which protocol has no handshake?"]
+    assert q["questions"][1]["answer"] == 1 and "UDP" in q["questions"][1]["explain"]
+
+    # Khotta in the group chat answers from the slides when they match.
+    seen.clear()
+    c.post(f"/api/projects/{pid}/chat", headers=H(ya["token"]), json={"body": "@Khotta what does OSPF use for shortest path routing?"})
+    assert "lecture3.pptx, slide 3" in seen[-1][0]["content"]
+
+    # A file sent in the chat can be added to the material; removing needs the uploader or an admin.
+    msg = c.post(f"/api/projects/{pid}/chat/media", headers=H(ya["token"]),
+                 files={"file": ("notes.txt", b"Subnetting: a /24 network has 256 addresses and 254 usable hosts.", "text/plain")},
+                 data={"kind": "file"}).json()["message"]
+    m2 = c.post(f"/api/projects/{pid}/study/materials/from-chat/{msg['id']}", headers=H(mo["token"])).json()
+    assert m2["filename"] == "notes.txt"
+    assert c.delete(f"/api/projects/{pid}/study/materials/{mid}", headers=H(mo["token"])).status_code == 200  # admin
+    assert c.delete(f"/api/projects/{pid}/study/materials/{m2['id']}", headers=H(ya["token"])).status_code == 403

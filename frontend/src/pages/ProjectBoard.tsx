@@ -178,6 +178,7 @@ export default function ProjectBoard() {
           </button>
         ))}
         <button role="radio" aria-checked={false} onClick={() => nav(`/chats/${pid}`)}>Chat</button>
+        <button role="radio" aria-checked={false} onClick={() => nav(`/projects/${pid}/study`)}>Study</button>
       </div>
 
       {view === 'list' && <>

@@ -6,18 +6,23 @@ project. Changes it proposes become cards that anyone in the project can approve
 apply on their own in a group.
 """
 
+import io
 import logging
 import re
 from datetime import timedelta
 
+from PIL import Image
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from . import ai
+from . import photos as PH
 from . import services as S
-from .models import GroupMessage, GroupRead, PendingAction, Project, ProjectMember, Task, User, utcnow
+from .models import (ChatMedia, GroupMessage, GroupReaction, GroupRead, PendingAction, Project, ProjectMember, Task,
+                     User, utcnow)
 from .photos import url as photo_url
 from .push import notify, send_push
+from .realtime import chat_changed
 
 log = logging.getLogger("khotta.groupchat")
 
@@ -27,6 +32,12 @@ SUMMON = re.compile(r"(^|\s)@(khotta|خطة|خطه)\b", re.I)
 QUESTION = re.compile(r"[?؟]")
 GROUP_TOOLS = {"create_task", "create_plan", "update_task", "add_checklist", "add_dependency"}
 JUMP_IN_GAP = timedelta(minutes=10)
+REACTIONS = ("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "✅")
+MAX_VOICE = 15 * 1024 * 1024   # about 15 minutes of phone audio
+MAX_FILE = 15 * 1024 * 1024
+PHOTO_EDGE = 1600              # longest side of a chat photo
+# Shown inline in the app; everything else downloads, so an uploaded page can never run on our site.
+INLINE_MIME = ("image/webp", "image/jpeg", "image/png", "image/gif", "application/pdf")
 
 
 # ---------- read state ----------
@@ -66,13 +77,66 @@ def settings_out(p: Project) -> dict:
             "ideas": p.chat_ideas is not False, "tasks": p.chat_tasks is not False, "catchup": p.chat_catchup is not False}
 
 
-def message_out(db: Session, m: GroupMessage) -> dict:
-    actions = db.scalars(select(PendingAction).where(PendingAction.group_message_id == m.id).order_by(PendingAction.id)).all() \
-        if m.user_id is None else []
-    return {"id": m.id, "user_id": m.user_id, "khotta": m.user_id is None, "asked_by": m.asked_by,
-            "body": m.body, "created_at": S.iso(m.created_at),
+def media_url(media_id: int) -> str:
+    return f"/api/chat-media/{media_id}?s={PH.sign('media', media_id, 1)}"
+
+
+def preview(m: GroupMessage) -> str:
+    """One line for lists, pushes and Khotta's view of the chat."""
+    if m.deleted:
+        return "Message deleted"
+    if m.kind == "voice":
+        return "Voice note" + (f": {m.transcript}" if m.transcript else "")
+    if m.kind == "photo":
+        return "Photo" + (f": {m.body}" if m.body else "")
+    if m.kind == "file":
+        return f"File: {m.body}" if m.body else "File"
+    return m.body
+
+
+def messages_out(db: Session, rows: list[GroupMessage]) -> list[dict]:
+    """Many messages at once, with a handful of queries instead of several per message."""
+    if not rows:
+        return []
+    ids = [m.id for m in rows]
+    actions: dict[int, list[PendingAction]] = {}
+    k_ids = [m.id for m in rows if m.user_id is None]
+    if k_ids:
+        for a in db.scalars(select(PendingAction).where(PendingAction.group_message_id.in_(k_ids)).order_by(PendingAction.id)):
+            actions.setdefault(a.group_message_id, []).append(a)
+    reacts: dict[int, dict[str, list[int]]] = {}
+    for r in db.scalars(select(GroupReaction).where(GroupReaction.message_id.in_(ids))):
+        reacts.setdefault(r.message_id, {}).setdefault(r.emoji, []).append(r.user_id)
+    media_ids = [m.media_id for m in rows if m.media_id]
+    media = {x.id: x for x in db.scalars(select(ChatMedia).where(ChatMedia.id.in_(media_ids)).options(
+        load_only(ChatMedia.id, ChatMedia.kind, ChatMedia.mime, ChatMedia.filename, ChatMedia.size,
+                  ChatMedia.duration, ChatMedia.width, ChatMedia.height)))} if media_ids else {}
+    by_id = {m.id: m for m in rows}
+    missing = {m.reply_to_id for m in rows if m.reply_to_id and m.reply_to_id not in by_id}
+    if missing:
+        by_id.update({m.id: m for m in db.scalars(select(GroupMessage).where(GroupMessage.id.in_(missing)))})
+
+    out = []
+    for m in rows:
+        md = media.get(m.media_id) if m.media_id and not m.deleted else None
+        target = by_id.get(m.reply_to_id) if m.reply_to_id else None
+        out.append({
+            "id": m.id, "user_id": m.user_id, "khotta": m.user_id is None, "asked_by": m.asked_by,
+            "kind": m.kind or "text", "body": "" if m.deleted else m.body, "deleted": bool(m.deleted),
+            "transcript": None if m.deleted else m.transcript, "created_at": S.iso(m.created_at),
+            "media": {"url": media_url(md.id), "kind": md.kind, "mime": md.mime, "filename": md.filename,
+                      "size": md.size, "duration": md.duration, "width": md.width, "height": md.height} if md else None,
+            "reply": {"id": target.id, "user_id": target.user_id, "kind": target.kind or "text",
+                      "text": preview(target)[:140]} if target else None,
+            "reactions": [{"emoji": e, "user_ids": u} for e, u in reacts.get(m.id, {}).items()],
             "actions": [{"id": a.id, "tool": a.tool, "summary": a.summary, "status": a.status, "result": a.result}
-                        for a in actions]}
+                        for a in actions.get(m.id, [])],
+        })
+    return out
+
+
+def message_out(db: Session, m: GroupMessage) -> dict:
+    return messages_out(db, [m])[0]
 
 
 def chat_list(db: Session, user: User) -> list[dict]:
@@ -89,7 +153,7 @@ def chat_list(db: Session, user: User) -> list[dict]:
                                                           (db.get(User, last.user_id).name.split()[0] if db.get(User, last.user_id) else "Someone"))
         out.append({
             "project_id": p.id, "name": p.name, "thumb_url": photo_url("project_thumb", p.id, p.photo_version),
-            "last": {"body": last.body, "who": who, "at": S.iso(last.created_at)} if last else None,
+            "last": {"body": preview(last), "who": who, "at": S.iso(last.created_at)} if last else None,
             "unread": unread_count(db, p.id, user.id, last_read) if last else 0,
             "muted": bool(row.muted) if row else False,
         })
@@ -124,18 +188,33 @@ def _tell_others(db: Session, p: Project, author: User | None, body: str):
             send_push(db, u.id, f"{sender} in {p.name}", body[:140], url, tag=f"chat-{p.id}")
 
 
-def post(db: Session, user: User, pid: int, body: str) -> dict:
-    p = S.get_project(db, pid, user)
-    body = (body or "").strip()
-    if not body:
-        raise S.ServiceError(400, "Write something first")
-    m = GroupMessage(project_id=p.id, user_id=user.id, body=body[:MAX_BODY])
+def _reply_target(db: Session, pid: int, reply_to: int | None) -> int | None:
+    if not reply_to:
+        return None
+    t = db.get(GroupMessage, int(reply_to))
+    return t.id if t is not None and t.project_id == pid else None
+
+
+def _store(db: Session, user: User, p: Project, m: GroupMessage) -> int:
+    """Saves a new message, marks the chat read for its author, tells the others. Returns where the author was."""
     db.add(m)
     db.flush()
     before = _read_row(db, p.id, user.id).last_read_id or 0
     mark_read(db, p.id, user.id)
-    _tell_others(db, p, user, m.body)
+    _tell_others(db, p, user, preview(m))
     db.commit()
+    chat_changed(db, p.id)
+    return before
+
+
+def post(db: Session, user: User, pid: int, body: str, reply_to: int | None = None) -> dict:
+    p = S.get_project(db, pid, user)
+    body = (body or "").strip()
+    if not body:
+        raise S.ServiceError(400, "Write something first")
+    m = GroupMessage(project_id=p.id, user_id=user.id, body=body[:MAX_BODY], kind="text",
+                     reply_to_id=_reply_target(db, p.id, reply_to))
+    before = _store(db, user, p, m)
 
     out = {"message": message_out(db, m), "khotta": None, "khotta_error": None}
     if should_answer(db, p, m):
@@ -146,6 +225,147 @@ def post(db: Session, user: User, pid: int, body: str) -> dict:
             db.rollback()
             out["khotta_error"] = e.message
     return out
+
+
+def _photo(data: bytes) -> tuple[bytes, int, int]:
+    img = PH._open(data)
+    img.thumbnail((PHOTO_EDGE, PHOTO_EDGE), Image.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, "WEBP", quality=80, method=4)  # no exif passed, so location and camera data are dropped
+    return out.getvalue(), img.width, img.height
+
+
+def post_media(db: Session, user: User, pid: int, kind: str, data: bytes, filename: str, mime: str,
+               caption: str = "", reply_to: int | None = None, duration: float | None = None) -> dict:
+    """A voice note, photo or file. Voice notes are written out so they can be searched and turned into tasks."""
+    p = S.get_project(db, pid, user)
+    mime = (mime or "application/octet-stream").split(";")[0].strip().lower()
+    filename = (filename or kind)[-200:]
+    if not data:
+        raise S.ServiceError(400, "That file is empty")
+    if kind == "voice":
+        if len(data) < 800:
+            raise S.ServiceError(400, "That voice note is too short")
+        if len(data) > MAX_VOICE:
+            raise S.ServiceError(400, "That voice note is too long. Split it into a few shorter ones.")
+        if not mime.startswith("audio/"):
+            mime = "audio/mp4"
+        width = height = None
+        transcript = None
+        try:
+            transcript = ai.transcribe(data, filename, mime, hint=ai.voice_hint(db, user)) or None
+        except Exception as e:  # a failed transcript never blocks the voice note
+            log.info("Voice note not transcribed: %s", e)
+    elif kind == "photo":
+        try:
+            data, width, height = _photo(data)
+        except PH.PhotoError as e:
+            raise S.ServiceError(400, str(e))
+        mime, transcript, duration = "image/webp", None, None
+        filename = re.sub(r"\.[A-Za-z0-9]+$", "", filename) + ".webp"
+    elif kind == "file":
+        if len(data) > MAX_FILE:
+            raise S.ServiceError(400, "That file is over 15 MB. Send a smaller one.")
+        width = height = None
+        transcript, duration = None, None
+    else:
+        raise S.ServiceError(400, "Send a voice note, a photo or a file")
+
+    media = ChatMedia(project_id=p.id, user_id=user.id, kind=kind, mime=mime[:100], filename=filename, size=len(data),
+                      duration=round(duration, 1) if duration else None, width=width, height=height, data=data)
+    db.add(media)
+    db.flush()
+    body = (caption or "").strip()[:MAX_BODY]
+    if kind == "file" and not body:
+        body = filename
+    m = GroupMessage(project_id=p.id, user_id=user.id, kind=kind, media_id=media.id, body=body,
+                     transcript=transcript, reply_to_id=_reply_target(db, p.id, reply_to))
+    _store(db, user, p, m)
+    return {"message": message_out(db, m), "khotta": None, "khotta_error": None}
+
+
+def media_file(db: Session, media_id: int, sig: str) -> ChatMedia:
+    if not PH.hmac.compare_digest(PH.sign("media", media_id, 1), sig or ""):
+        raise S.ServiceError(404, "Not found")
+    md = db.get(ChatMedia, media_id)
+    if md is None:
+        raise S.ServiceError(404, "Not found")
+    return md
+
+
+def _own_message(db: Session, user: User, pid: int, mid: int) -> GroupMessage:
+    S.get_project(db, pid, user)
+    m = db.get(GroupMessage, mid)
+    if m is None or m.project_id != pid:
+        raise S.ServiceError(404, "Message not found")
+    return m
+
+
+def react(db: Session, user: User, pid: int, mid: int, emoji: str | None) -> dict:
+    m = _own_message(db, user, pid, mid)
+    if m.deleted:
+        raise S.ServiceError(400, "That message was deleted")
+    row = db.get(GroupReaction, (m.id, user.id))
+    if not emoji:
+        if row is not None:
+            db.delete(row)
+    else:
+        if emoji not in REACTIONS:
+            raise S.ServiceError(400, "Pick one of the reactions")
+        if row is None:
+            db.add(GroupReaction(message_id=m.id, user_id=user.id, emoji=emoji))
+            if m.user_id and m.user_id != user.id:
+                send_push(db, m.user_id, f"{user.name.split()[0]} reacted {emoji}", preview(m)[:100],
+                          f"/chats/{pid}", tag=f"react-{m.id}")
+        else:
+            row.emoji = emoji
+    db.commit()
+    chat_changed(db, pid, "reaction")
+    return message_out(db, m)
+
+
+def unsend(db: Session, user: User, pid: int, mid: int) -> dict:
+    """Authors can delete their own messages for everyone, like WhatsApp's "Delete for everyone"."""
+    m = _own_message(db, user, pid, mid)
+    if m.user_id != user.id:
+        raise S.ServiceError(403, "You can only delete your own messages")
+    if not m.deleted:
+        if m.media_id:
+            md = db.get(ChatMedia, m.media_id)
+            if md is not None:
+                db.delete(md)
+        for r in db.scalars(select(GroupReaction).where(GroupReaction.message_id == m.id)):
+            db.delete(r)
+        m.deleted, m.body, m.transcript, m.media_id = True, "", None, None
+        db.commit()
+        chat_changed(db, pid, "deleted")
+    return message_out(db, m)
+
+
+TASKS_ASK = ("Turn this {what} from {who} into tasks for this project. Use the tools: one task per clear piece of work, "
+             "with owners and due dates only when the message says them (names map to the people in the context), and "
+             "dependencies when one thing needs another. Short English titles. If it's only chatter with no work in it, "
+             "say so in one line and call no tools.\n\n{what_cap}:\n{text}")
+
+
+def tasks_from(db: Session, user: User, pid: int, mid: int) -> dict:
+    """Voice note or long message to proposed tasks, as a card anyone can approve."""
+    m = _own_message(db, user, pid, mid)
+    p = db.get(Project, pid)
+    s = settings_out(p)
+    if not s["khotta"] or not s["tasks"]:
+        raise S.ServiceError(400, "Khotta can't make tasks in this chat. Turn it on in Chat info.")
+    text = (m.transcript if m.kind == "voice" else m.body) or ""
+    if m.deleted or not text.strip():
+        raise S.ServiceError(400, "There's nothing in that message to turn into tasks")
+    what = "voice note" if m.kind == "voice" else "message"
+    ask = TASKS_ASK.format(what=what, what_cap=what.capitalize(), who=_name_of(db, m.user_id), text=text[:6000])
+    try:
+        k = khotta_reply(db, user, p, m, ask=ask, force_tasks=True)
+    except ai.AIError as e:
+        db.rollback()
+        raise S.ServiceError(e.status, e.message)
+    return {"khotta": message_out(db, k)}
 
 
 def should_answer(db: Session, p: Project, m: GroupMessage) -> bool:
@@ -224,24 +444,31 @@ def _calls_for_project(db: Session, pid: int, calls: list[dict]) -> list[dict]:
     return kept
 
 
-def khotta_reply(db: Session, asker: User, p: Project, trigger: GroupMessage, last_read: int = 0) -> GroupMessage:
+def khotta_reply(db: Session, asker: User, p: Project, trigger: GroupMessage, last_read: int = 0,
+                 ask: str | None = None, force_tasks: bool = False) -> GroupMessage:
+    from . import study
     s = settings_out(p)
     rows = db.scalars(select(GroupMessage).where(GroupMessage.project_id == p.id, GroupMessage.id < trigger.id)
                       .order_by(GroupMessage.id.desc()).limit(HISTORY)).all()
     rows = list(reversed(rows))
-    missed = [f"{_name_of(db, r.user_id)}: {r.body}" for r in rows if r.id > last_read and r.user_id != asker.id]
+    rows = [r for r in rows if not r.deleted]
+    missed = [f"{_name_of(db, r.user_id)}: {preview(r)}" for r in rows if r.id > last_read and r.user_id != asker.id]
     history = [{"role": "assistant" if r.user_id is None else "user",
-                "content": r.body if r.user_id is None else f"{_name_of(db, r.user_id)}: {r.body}"} for r in rows]
+                "content": r.body if r.user_id is None else f"{_name_of(db, r.user_id)}: {preview(r)}"} for r in rows]
+    question = ask or preview(trigger)
     context = ai.build_context(db, asker, only_project=p.id)
     if missed and s["catchup"]:
         context += "\n\nNEW FOR THE ASKER (sent since they last read):\n" + "\n".join(missed[-20:])
+    sources = [] if ask else study.sources_for(db, p.id, question)
+    if sources:
+        context += "\n\n" + study.sources_block(sources) + "\n" + study.CITE_RULE
     rule = ai.LANGUAGE_RULE.get(asker.ai_language or "en", ai.LANGUAGE_RULE["en"])
     system = (GROUP_SYSTEM.replace("{name}", p.name).replace("{asker}", asker.name.split()[0])
               .replace("{abilities}", _abilities(s, missed)).replace("{language_rule}", rule).replace("{context}", context))
     tools = [t for t in ai.TOOLS if t["function"]["name"] in GROUP_TOOLS] if s["tasks"] else None
     messages = [{"role": "system", "content": system}, *history,
-                {"role": "user", "content": f"{asker.name.split()[0]}: {trigger.body}"}]
-    reply = ai._chat_completion(messages, tools, smart=ai.needs_planning(trigger.body, False))
+                {"role": "user", "content": f"{asker.name.split()[0]}: {question}"}]
+    reply = ai._chat_completion(messages, tools, smart=force_tasks or bool(sources) or ai.needs_planning(question, False))
     calls = _calls_for_project(db, p.id, reply.get("tool_calls") or []) if s["tasks"] else []
     content = ai.tidy((reply.get("content") or "").strip())
     if calls and not content:
@@ -259,6 +486,7 @@ def khotta_reply(db: Session, asker: User, p: Project, trigger: GroupMessage, la
     _tell_others(db, p, None, content)
     mark_read(db, p.id, asker.id)
     db.commit()
+    chat_changed(db, p.id)
     return k
 
 
@@ -276,18 +504,20 @@ def _group_action(db: Session, user: User, action_id: int) -> tuple[PendingActio
 
 
 def approve(db: Session, user: User, action_id: int) -> PendingAction:
-    a, _ = _group_action(db, user, action_id)
+    a, pid = _group_action(db, user, action_id)
     if a.status == "pending":
         ai._run_action(db, user, a)  # runs with the approver's own permissions
         db.commit()
+        chat_changed(db, pid, "action")
     return a
 
 
 def reject(db: Session, user: User, action_id: int) -> PendingAction:
-    a, _ = _group_action(db, user, action_id)
+    a, pid = _group_action(db, user, action_id)
     if a.status == "pending":
         a.status = "rejected"
         db.commit()
+        chat_changed(db, pid, "action")
     return a
 
 
