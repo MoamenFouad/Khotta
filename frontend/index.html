@@ -8,12 +8,12 @@
     <meta name="theme-color" content="#FBF5EC" />
     <meta name="color-scheme" content="light dark" />
     <script>
-      // Light, Dark or System (follows the phone), picked in Settings and kept on this device.
+      // Light (the default), Dark or System (follows the phone), picked in Settings and kept on this device.
       (function () {
         var mq = window.matchMedia('(prefers-color-scheme: dark)')
         function apply() {
-          var pick = 'system'
-          try { pick = localStorage.getItem('khotta.theme') || 'system' } catch (e) {}
+          var pick = 'light'  // light unless the person picked Dark or Automatic in Settings
+          try { pick = localStorage.getItem('khotta.theme') || 'light' } catch (e) {}
           var dark = pick === 'dark' || (pick === 'system' && mq.matches)
           document.documentElement.dataset.theme = dark ? 'dark' : 'light'
           var m = document.querySelector('meta[name="theme-color"]')

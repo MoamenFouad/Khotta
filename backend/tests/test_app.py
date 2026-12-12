@@ -1309,6 +1309,9 @@ def test_phone_details_and_default_covers():
     web = Path(__file__).resolve().parents[2] / "frontend"
     head = (web / "index.html").read_text(encoding="utf-8")
     assert "maximum-scale=1" in head  # iPhone zooms into fields under 16 px without it
+    assert "localStorage.getItem('khotta.theme') || 'light'" in head  # light unless picked otherwise
+    app = (web / "src" / "App.tsx").read_text(encoding="utf-8")
+    assert "onPointerDown={onDown}" in app and "setPointerCapture" in app  # press and drag the tab bar lens
     css = (web / "src" / "index.css").read_text(encoding="utf-8")
     root = css[css.index(":root {"):css.index("}", css.index(":root {"))]
     assert "tabular-nums" not in root  # set on all text, the font spaces out commas and colons

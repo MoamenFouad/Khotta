@@ -86,10 +86,10 @@ frontend/src/
 ## How the main features work
 
 - **Look and navigation.** All colors are CSS variables at the top of `frontend/src/index.css`
-  (`:root` for light, `:root[data-theme="dark"]` for dark). Settings → Appearance picks System,
-  Light or Dark per device (`theme.ts`, localStorage `khotta.theme`); a small script in
-  `index.html` sets `data-theme` and the theme-color before the page draws, and follows the
-  phone when the choice is System. In dark the tab bar is "deep glass": nearly solid navy with no
+  (`:root` for light, `:root[data-theme="dark"]` for dark). Light is the default. Settings →
+  Appearance picks Light, Dark or Automatic per device (`theme.ts`, localStorage `khotta.theme`:
+  light, dark or system); a small script in `index.html` sets `data-theme` and the theme-color
+  before the page draws, and follows the phone only when the choice is Automatic. In dark the tab bar is "deep glass": nearly solid navy with no
   glossy gradient and a faint cream lens. Use the variables, not hex
   values, so both modes work; in SVG pass theme colors through `style` (for example
   `style={{ stroke: 'var(--link)' }}`), not presentation attributes. Navy (`--tint`, `--hero`) is the
@@ -102,7 +102,10 @@ frontend/src/
   Fixed-width digits (`tabular-nums`) only on the countdown and badges: on all text the font also
   widens commas and colons. The viewport has `maximum-scale=1` so iPhone doesn't zoom into fields. The tab
   bar is Liquid Glass (`.glass`, a sliding `.lens`): Today, Projects, Chats, Team, plus the mic
-  for Khotta. Today's title row has the bell (Notifications), a gear (Settings) and your photo
+  for Khotta. Like iOS, press anywhere on it and the lens jumps under the finger and swells; drag
+  and it follows, stretching with speed; release springs it onto the nearest tab and opens it
+  (pointer events with capture in `TabBar`, `.pressing` and `.dragging` classes; the highlighted
+  tab uses `.lit`, because NavLink adds its own `.active`). Taps and the keyboard still work. Today's title row has the bell (Notifications), a gear (Settings) and your photo
   (Profile). Profile and Settings are separate pages: Profile (`pages/Profile.tsx`) is your photo,
   name, stats (`GET /api/auth/me/stats`), your projects, Change password
   (`POST /api/auth/me/password`, needs the current one) and Sign out; Settings is Khotta,

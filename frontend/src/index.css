@@ -358,7 +358,7 @@ body { background: linear-gradient(180deg, var(--wash) 0, var(--bg) 320px) no-re
 }
 .tabbar a { position: relative; z-index: 1; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; font-weight: 600; color: var(--label2); transition: color .3s, transform .2s; }
 .tabbar a:active { transform: scale(0.94); }
-.tabbar a.active { color: var(--label); }
+.tabbar a.lit { color: var(--label); }
 .tab-count { position: absolute; top: 5px; left: 50%; margin-left: 5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
 .mic-fab { flex: none; width: var(--tabbar); height: var(--tabbar); border-radius: 32px; color: var(--label); display: flex; align-items: center; justify-content: center; }
 @media (prefers-reduced-motion: reduce) { .tabbar .lens { transition: none; } }
@@ -366,7 +366,7 @@ body { background: linear-gradient(180deg, var(--wash) 0, var(--bg) 320px) no-re
 :root[data-theme="dark"] .glass { background: var(--glass); box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-edge), 0 12px 32px var(--glass-shade); }
 :root[data-theme="dark"] .tabbar .lens { background: var(--lens); box-shadow: inset 0 0 0 1px rgba(243, 234, 217, 0.12); }
 :root[data-theme="dark"] .tabbar a { color: var(--label3); }
-:root[data-theme="dark"] .tabbar a.active { color: var(--label); }
+:root[data-theme="dark"] .tabbar a.lit { color: var(--label); }
 
 /* ---------- assistant ---------- */
 .chat-page { min-height: 100dvh; background: var(--bg); padding: calc(var(--safe-t) + 4px) 0 calc(var(--safe-b) + 120px); }
@@ -1022,7 +1022,7 @@ input.field2[type="datetime-local"] { text-align: left; }
    the active tab, the countdown's ticking seconds. Navy stays the main color. */
 .mic-fab.glass { background: var(--accent); color: var(--on-accent); box-shadow: 0 8px 22px rgba(255, 111, 89, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 :root[data-theme="dark"] .mic-fab.glass { background: var(--accent); color: var(--on-accent); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); }
-.tabbar a.active svg { color: var(--accent-text); }
+.tabbar a.lit svg { color: var(--accent-text); }
 .late, .lbl.late, .task-due.late, .task-sub .late, .s.late { color: var(--accent-text); }
 .at, .gc-k-card .at { color: var(--accent-text); }
 .gc-bubble.me .at { color: #FFB4A6; text-decoration: none; }
@@ -1044,3 +1044,21 @@ input.field2[type="datetime-local"] { text-align: left; }
 .nudge.done { color: var(--label3); font-weight: 500; }
 .hp-nudge { border: 0; margin-top: -2px; height: 22px; padding: 0 10px; border-radius: 11px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 12px; font-weight: 600; }
 .tile.alert .num { color: var(--accent-text); }
+
+/* Liquid Glass press and drag (see TabBar in App.tsx) */
+.tabbar { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tabbar a { -webkit-user-drag: none; }
+.tabbar .lens { will-change: transform; transform-origin: 50% 50%;
+  transition: transform .55s cubic-bezier(.3, 1.45, .5, 1), background .25s, box-shadow .25s; }
+.tabbar.pressing .lens {
+  transition: transform .22s cubic-bezier(.2, 1.3, .4, 1), background .2s, box-shadow .2s;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.18) 70%), rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.95), inset 0 -1px 2px var(--glass-shade), inset 0 0 0 1px rgba(255, 255, 255, 0.6), 0 10px 26px var(--glass-shade);
+}
+.tabbar.dragging .lens { transition: transform .07s linear, background .2s, box-shadow .2s; }
+:root[data-theme="dark"] .tabbar.pressing .lens {
+  background: linear-gradient(180deg, rgba(247, 240, 229, 0.22), rgba(247, 240, 229, 0.06) 70%), rgba(247, 240, 229, 0.08);
+  box-shadow: inset 0 1px 1px rgba(247, 240, 229, 0.35), inset 0 0 0 1px rgba(247, 240, 229, 0.18), 0 10px 26px rgba(0, 0, 0, 0.55);
+}
+.tabbar a svg, .tabbar a { transition: color .2s, transform .2s; }
+.tabbar.pressing a.lit { transform: scale(1.06); }

@@ -167,9 +167,9 @@ export default function Settings() {
             <span className="grow">Appearance</span>
             <span className="pick">
               <select value={theme} aria-label="Appearance" onChange={(e) => { const v = e.target.value as ThemePick; setThemeState(v); setTheme(v) }}>
-                <option value="system">Automatic</option>
                 <option value="light">Light</option>
                 <option value="dark">Dark</option>
+                <option value="system">Automatic</option>
               </select><I.chev />
             </span>
           </label>
