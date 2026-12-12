@@ -1343,3 +1343,40 @@ def test_profile_stats_and_password(c, team):
     assert c.post("/api/auth/login", json={"email": "yassin@x.com", "password": "secret12"}).status_code == 400
     assert c.post("/api/auth/login", json={"email": "yassin@x.com", "password": "newpass99"}).status_code == 200
     c.post("/api/auth/me/password", headers=H(ya["token"]), json={"current": "newpass99", "new": "secret12"})  # put it back
+
+
+def test_nudge_a_teammate(c, team):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Nudge project", "member_ids": [ya["id"], no["id"]]}).json()["id"]
+    due = (utcnow() + timedelta(hours=2, minutes=10)).isoformat() + "Z"
+    t = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+               json={"title": "Deep assignment", "assignee_ids": [mo["id"], ya["id"]], "due_at": due}).json()
+    c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"status": "done"})  # Mo did his part
+
+    before = c.get("/api/notifications", headers=H(ya["token"])).json()["unread"]
+    r = c.post(f"/api/tasks/{t['id']}/nudge", headers=H(no["token"]), json={"user_id": ya["id"]})
+    assert r.status_code == 200, r.text and r.json()["nudged"] == [ya["id"]]
+    box = c.get("/api/notifications", headers=H(ya["token"])).json()
+    n = box["items"][0]
+    assert box["unread"] == before + 1 and n["kind"] == "nudge" and n["title"] == "Nour nudged you"
+    assert n["body"] == "Deep assignment closes in 2 hours and your part is the last one."
+    assert n["url"] == f"/projects/{pid}?task={t['id']}"
+
+    # Once a day per task and person, whoever sends it.
+    assert c.post(f"/api/tasks/{t['id']}/nudge", headers=H(mo["token"]), json={"user_id": ya["id"]}).status_code == 429
+    assert c.get(f"/api/tasks/{t['id']}/nudges", headers=H(mo["token"])).json()["nudged"] == [ya["id"]]
+    # Not yourself, not someone who finished or isn't on it.
+    assert c.post(f"/api/tasks/{t['id']}/nudge", headers=H(ya["token"]), json={"user_id": ya["id"]}).status_code == 400
+    assert c.post(f"/api/tasks/{t['id']}/nudge", headers=H(ya["token"]), json={"user_id": mo["id"]}).status_code == 400
+    assert c.post(f"/api/tasks/{t['id']}/nudge", headers=H(mo["token"]), json={"user_id": no["id"]}).status_code == 400
+
+
+def test_nudge_needs_the_project(c, team):
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Private nudge", "member_ids": [ya["id"]]}).json()["id"]
+    t = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]), json={"title": "Solo", "assignee_ids": [ya["id"]]}).json()
+    assert c.post(f"/api/tasks/{t['id']}/nudge", headers=H(no["token"]), json={"user_id": ya["id"]}).status_code == 403
+    r = c.post(f"/api/tasks/{t['id']}/nudge", headers=H(mo["token"]), json={"user_id": ya["id"]})
+    assert r.status_code == 200
+    body = c.get("/api/notifications", headers=H(ya["token"])).json()["items"][0]["body"]
+    assert body == "Solo has no due date yet."

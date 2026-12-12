@@ -184,7 +184,7 @@ export default function ProjectBoard() {
         {tasks.length > 0 && (
           <div className="card status-card">
             <div className="row-between">
-              <span className="t" style={{ fontWeight: 600 }}>{health.title}</span>
+              <span className={`t ${health.bad ? 'bad' : ''}`} style={{ fontWeight: 600 }}>{health.title}</span>
               {health.note && <span className={`s ${health.bad ? 'late' : ''}`}>{health.note}</span>}
             </div>
             <div className="seg-bar" role="img" aria-label={counts.map((c) => `${c.n} ${STATUS_LABEL[c.s]}`).join(', ')}>

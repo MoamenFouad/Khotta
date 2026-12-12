@@ -100,6 +100,24 @@ async function shrinkPhoto(file: File, max = 1600): Promise<Blob> {
   }
 }
 
+/** Nudging teammates about a task: who was already nudged today, and a nudge function. */
+export function useNudges(taskId: number | null | undefined) {
+  const { toast } = useApp()
+  const [nudged, setNudged] = useState<number[]>([])
+  useEffect(() => {
+    if (!taskId) { setNudged([]); return }
+    import('./api').then(({ api }) => api<{ nudged: number[] }>(`/api/tasks/${taskId}/nudges`).then((r) => setNudged(r.nudged)).catch(() => {}))
+  }, [taskId])
+  const nudge = async (userId: number, name: string) => {
+    const { api } = await import('./api')
+    try {
+      const r = await api<{ nudged: number[] }>(`/api/tasks/${taskId}/nudge`, { body: { user_id: userId } })
+      setNudged(r.nudged); toast(`Nudged ${name}`)
+    } catch (e) { toast((e as Error).message) }
+  }
+  return { nudged, nudge }
+}
+
 /** A project: its photo once someone adds one, otherwise its first letter. */
 export function ProjectIcon({ project, size = 36, className = 'proj-ic' }: {
   project: { id?: number; name: string; thumb_url?: string | null }; size?: number; className?: string

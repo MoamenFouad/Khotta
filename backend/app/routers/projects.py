@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import nudges as N
 from .. import planning
 from .. import services as S
 from ..auth import current_user
@@ -235,3 +236,18 @@ def delete_comment(comment_id: int, user: User = Depends(current_user), db: Sess
     S.delete_comment(db, user, comment_id)
     db.commit()
     return {"ok": True}
+
+
+class NudgeIn(BaseModel):
+    user_id: int
+
+
+@router.post("/tasks/{task_id}/nudge")
+def nudge(task_id: int, body: NudgeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return N.nudge(db, user, task_id, body.user_id)
+
+
+@router.get("/tasks/{task_id}/nudges")
+def nudged(task_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    S.get_task(db, task_id, user)
+    return {"nudged": N.nudged_ids(db, task_id)}

@@ -90,7 +90,7 @@ export default function Projects() {
 
       <div className="tiles two">
         {tiles.map((t) => (
-          <Link key={t.name} to={t.to} className="tile">
+          <Link key={t.name} to={t.to} className={`tile ${t.dot ? 'alert' : ''}`}>
             <span className="num">{t.num}</span>
             <span className="cap">{t.name}</span>
             {t.dot && <span className="coral-dot" style={{ position: 'absolute', top: 22, right: 18 }} aria-hidden="true" />}
@@ -114,7 +114,7 @@ export default function Projects() {
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span className="pname one-line" dir="auto">{p.name}</span>
                     <span className={`s one-line ${p.late_count ? 'late' : ''}`}>{projectLine(p)}</span>
-                    <span className="pbar" aria-hidden="true"><i style={{ width: `${p.task_count ? Math.max(pct, 3) : 0}%` }} /></span>
+                    <span className={`pbar ${p.late_count ? 'late' : ''}`} aria-hidden="true"><i style={{ width: `${p.task_count ? Math.max(pct, 3) : 0}%` }} /></span>
                   </span>
                   <AvatarStack ids={p.members.map((m) => m.user_id).filter((id) => id !== me?.id).concat(me ? [me.id] : []).reverse()} size={22} max={3} />
                 </Link>

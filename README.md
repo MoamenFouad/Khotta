@@ -18,6 +18,8 @@ deadlines and dependencies, then reminds everyone with push notifications.
   honest "this doesn't fit"). The design is saved on the project as its brief.
 - **Looks like it belongs on your phone.** Navy, cream and a little coral, light and dark mode
   (follow the phone or pick one in Settings), and a Liquid Glass tab bar: Today, Projects, Chats, Team and the mic.
+- **Nudge.** Someone's part still open? Tap Nudge under their name. They get a friendly push that says
+  which task and how long is left, at most once a day per task.
 - **Group chats.** Every project has a chat for its people. Type @Khotta for ideas, a catch-up on what
   you missed, or to turn a plan into tasks that anyone in the chat can add. Mute a chat any time.
 - **Photos.** Add your own photo in Settings, and anyone in a project can give it a photo. Until

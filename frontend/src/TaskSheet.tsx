@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type ChecklistItem, type Comment, type Priority, type Status, type Task } from './api'
-import { Avatar, I, ProjectIcon, Sheet, SheetNav, assigneesOf, isDoneFor, viewStatus } from './components'
+import { Avatar, I, ProjectIcon, Sheet, SheetNav, assigneesOf, isDoneFor, useNudges, viewStatus } from './components'
 import { useApp } from './store'
 import { STATUSES, STATUS_LABEL, dueHeadline, fromLocalInput, shortAgo, timeLabel, toLocalInput } from './util'
 
@@ -27,6 +27,7 @@ const PRIORITIES: { v: Priority; label: string; aria: string }[] = [
 export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAdmin, defaultStatus, projectName, onChanged }: Props) {
   const { me, toast } = useApp()
   const [editing, setEditing] = useState(false)
+  const { nudged, nudge } = useNudges(open && task ? task.id : null)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [status, setStatus] = useState<Status>('todo')
@@ -162,6 +163,9 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
                       <span className={`bar6 ${finished ? 'done' : id === me?.id ? 'me' : ''}`} />
                       <span className="who"><Avatar id={id} name={m?.name} size={22} /><span className="n">{firstName(id)}</span></span>
                       <span className="w">{part?.done_at ? timeLabel(new Date(part.done_at)) : finished ? 'Done' : 'Not yet'}</span>
+                      {!finished && id !== me?.id && (nudged.includes(id)
+                        ? <span className="nudge done">Nudged</span>
+                        : <button className="nudge" onClick={() => nudge(id, firstName(id))} aria-label={`Nudge ${firstName(id)}`}>Nudge</button>)}
                     </div>
                   )
                 })}

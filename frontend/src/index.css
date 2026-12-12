@@ -15,7 +15,9 @@
   --tint-fill: #14213D;
   --on-tint: #FFFDF8;
   --link: #2A3D6B;
-  --accent: #FF6F59;      /* coral: only dots, unread counts and the logo's dot */
+  --accent: #FF6F59;      /* coral for shapes: dots, badges, the mic, live things */
+  --accent-text: #C23B27; /* coral for text on cream (4.9:1): late, mentions, nudge */
+  --accent-soft: #FFE5DF; /* coral wash behind coral text */
   --on-accent: #14213D;
   --sky: #F5EEE2;         /* soft cream tint: letter avatars, Khotta's cards, live card */
   --sky-line: rgba(20, 33, 61, 0.08);
@@ -65,6 +67,8 @@
   --on-tint: #14213D;
   --link: #B6C3EA;
   --accent: #FF7A62;
+  --accent-text: #FF8A73;
+  --accent-soft: rgba(255, 122, 98, 0.16);
   --on-accent: #10182B;
   --sky: #18223B;
   --sky-line: rgba(247, 240, 229, 0.08);
@@ -1012,3 +1016,31 @@ input.field2[type="datetime-local"] { text-align: left; }
 .prof-tiles .tile { padding: 12px 14px; }
 .prof-tiles .num { font-size: 22px; }
 .pw-form { display: flex; flex-direction: column; gap: 10px; padding: 4px 16px 16px; }
+
+/* ---------- coral accents ----------
+   Coral marks what's urgent, live or Khotta: late things, the mic, mentions, nudges, unread,
+   the active tab, the countdown's ticking seconds. Navy stays the main color. */
+.mic-fab.glass { background: var(--accent); color: var(--on-accent); box-shadow: 0 8px 22px rgba(255, 111, 89, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+:root[data-theme="dark"] .mic-fab.glass { background: var(--accent); color: var(--on-accent); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); }
+.tabbar a.active svg { color: var(--accent-text); }
+.late, .lbl.late, .task-due.late, .task-sub .late, .s.late { color: var(--accent-text); }
+.at, .gc-k-card .at { color: var(--accent-text); }
+.gc-bubble.me .at { color: #FFB4A6; text-decoration: none; }
+:root[data-theme="dark"] .gc-bubble.me .at { color: #C23B27; }
+.unread-dot { background: var(--accent); width: 8px; height: 8px; }
+.count-badge { background: var(--accent); color: var(--on-accent); }
+.gc-new { color: var(--accent-text); }
+.gc-new::before, .gc-new::after { background: var(--accent); opacity: .45; }
+.hero-clock span { color: var(--accent); }
+:root[data-theme="dark"] .hero-clock span { color: var(--accent); }
+.hero-top .soon { color: #FF9A86; font-weight: 500; }
+.proj-row .pbar.late i { background: var(--accent); }
+.lbl.livedot { display: flex; align-items: center; gap: 8px; }
+.lbl.livedot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: live 2s ease-out infinite; }
+@keyframes live { 0% { box-shadow: 0 0 0 0 rgba(255, 111, 89, 0.5); } 70%, 100% { box-shadow: 0 0 0 7px rgba(255, 111, 89, 0); } }
+@media (prefers-reduced-motion: reduce) { .lbl.livedot::before { animation: none; } }
+.status-card .t.bad { color: var(--accent-text); }
+.nudge { border: 0; background: none; padding: 0; margin-top: -4px; align-self: flex-start; font: inherit; font-size: 12px; font-weight: 600; color: var(--accent-text); }
+.nudge.done { color: var(--label3); font-weight: 500; }
+.hp-nudge { border: 0; margin-top: -2px; height: 22px; padding: 0 10px; border-radius: 11px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 12px; font-weight: 600; }
+.tile.alert .num { color: var(--accent-text); }

@@ -54,7 +54,7 @@ Environment variable names are in `backend/app/config.py` (for example `DATABASE
 backend/app/
   models.py        tables: workspace, user, project, member, task, task_assignees, dependency,
                    checklist, comment, chat, attachment, pending action, notification, reminder log, photo,
-                   group message and group read (project group chats)
+                   group message and group read (project group chats), nudge
   services.py      business rules: permissions, tasks, assignees, activity log, notifications
   ai.py            assistant: context, tools (TOOLS), approval flow, plan check, reply tidying
   architect.py     "plan a project from an idea": design call, then deterministic scheduling
@@ -67,6 +67,7 @@ backend/app/
   push.py          notify() saves to the inbox and sends Web Push
   photos.py        photo resizing (Pillow, WebP, no metadata) and signed photo links
   groupchat.py     project group chats: messages, unread, mute, Khotta when summoned, its cards
+  nudges.py        nudge a teammate about a task, once a day per task and person
   migrate.py       forward-only column migrations and backfills
   routers/         auth_routes, projects, team, photos, chats, assistant, notifications, mcp (AI connector)
 backend/tests/test_app.py   all backend tests (pytest)
@@ -92,8 +93,10 @@ frontend/src/
   glossy gradient and a faint cream lens. Use the variables, not hex
   values, so both modes work; in SVG pass theme colors through `style` (for example
   `style={{ stroke: 'var(--link)' }}`), not presentation attributes. Navy (`--tint`, `--hero`) is the
-  main color; coral (`--accent`) is only for small things: unread dots and counts and the logo's
-  dot, never text. People show a letter on `--sky` until they add a photo. Projects without a photo
+  main color. Coral marks what's urgent, live or Khotta's: `--accent` for shapes (the mic button,
+  unread dots and badges, the live dot by "Happening now", the countdown's seconds, late progress
+  bars, the Nudge pill) and `--accent-text` (a deeper coral, 4.9:1 on cream) for text (late and
+  overdue, @mentions, "New messages", Nudge, the active tab's icon). Never body text in coral. People show a letter on `--sky` until they add a photo. Projects without a photo
   show a default cover from `covers.ts`: 8 flat, curvy patterns times 8 palettes, picked from the
   project id (same cover on every phone; projects made one after another always differ).
   Fixed-width digits (`tabular-nums`) only on the countdown and badges: on all text the font also
@@ -144,6 +147,12 @@ frontend/src/
   in the project approves them (`/api/chat-actions/{id}/approve`, run with the approver's own
   permissions). Catch-up sends it the messages the asker hadn't read. If the AI fails, the person's
   message stays and the app shows the error; nothing is posted for Khotta. Find a time is "Soon".
+- **Nudge.** Anyone in the project can nudge someone on a task who hasn't finished their part
+  (`POST /api/tasks/{id}/nudge {user_id}`, `nudges.py`): from the task sheet's progress card or the
+  Today countdown card. One nudge per task and person a day, whoever sends it (429 after that;
+  `GET /api/tasks/{id}/nudges` says who's been nudged). The nudged person gets a push and an inbox
+  entry like "Nour nudged you: Deep assignment closes in 2 hours and your part is the last one."
+  Not yourself, not someone who's done, not someone who isn't on the task.
 - **Assistant.** Every change it proposes becomes a pending action the user approves, unless
   "Apply changes right away" is on. Read tools (like reading a GitHub repo) run immediately.
   Plans go through `check_plan` and get one revision round before the user sees them.

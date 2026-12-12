@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..auth import current_user
@@ -31,8 +31,10 @@ class EndpointIn(BaseModel):
 def inbox(user: User = Depends(current_user), db: Session = Depends(get_db)):
     rows = db.scalars(select(Notification).where(Notification.user_id == user.id)
                       .order_by(Notification.created_at.desc()).limit(60)).all()
+    unread = db.scalar(select(func.count()).select_from(Notification)
+                       .where(Notification.user_id == user.id, Notification.read_at.is_(None))) or 0
     return {
-        "unread": sum(1 for n in rows if n.read_at is None),
+        "unread": unread,  # all of them, not just the 60 shown
         "items": [{"id": n.id, "kind": n.kind, "title": n.title, "body": n.body, "url": n.url,
                    "read": n.read_at is not None, "created_at": iso(n.created_at)} for n in rows],
     }

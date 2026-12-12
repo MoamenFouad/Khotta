@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type ActivityItem, type Project, type Task } from '../api'
-import { Avatar, Empty, I, ProjectIcon, Spinner, TaskRow, assigneesOf, isDoneFor } from '../components'
+import { Avatar, Empty, I, ProjectIcon, Spinner, TaskRow, assigneesOf, isDoneFor, useNudges } from '../components'
 import { enablePush, pushPermission } from '../push'
 import { useApp } from '../store'
 import { describeActivity, dueHeadline, dueState, isIOS, isStandalone, timeLabel } from '../util'
@@ -63,6 +63,8 @@ export default function Today() {
 
   const hero = tasks?.find((t) => t.due_at && dueState(t.due_at) !== 'overdue') || tasks?.find((t) => t.due_at)
   const rest = (tasks || []).filter((t) => t.id !== hero?.id)
+  const shared = !!hero && assigneesOf(hero).length > 1
+  const { nudged, nudge } = useNudges(shared ? hero!.id : null)
   const groups: { key: string; title: string; items: Task[] }[] = []
   const late = rest.filter((t) => dueState(t.due_at) === 'overdue')
   const now = rest.filter((t) => dueState(t.due_at) === 'today')
@@ -120,7 +122,7 @@ export default function Today() {
 
       {happening.length > 0 && (
         <section className="section">
-          <p className="lbl">Happening now</p>
+          <p className="lbl livedot">Happening now</p>
           <div className="list sky">
             {happening.map((a) => (
               <button key={a.id} className="row" style={{ minHeight: 56, '--inset': '60px' } as React.CSSProperties}
@@ -144,7 +146,7 @@ export default function Today() {
       {hero && hero.due_at && (
         <section className="hero-card">
           <div className="hero-top">
-            <span>{dueHeadline(hero.due_at)}</span>
+            <span className={new Date(hero.due_at).getTime() - Date.now() < 24 * 3600 * 1000 ? 'soon' : undefined}>{dueHeadline(hero.due_at)}</span>
             {projects[hero.project_id] && (
               <span className="hero-proj"><ProjectIcon project={projects[hero.project_id]} size={16} className="pdot" />{projects[hero.project_id].name}</span>
             )}
@@ -163,7 +165,9 @@ export default function Today() {
                 <div key={id} className={`hp ${done ? 'done' : ''}`}>
                   <span className="ring"><Avatar id={id} name={people[id]?.name || name} size={36} />{done && <span className="tick"><I.check size={10} color="#fff" /></span>}</span>
                   <span className="n">{name}</span>
-                  <span className="w">{done && part?.done_at ? timeLabel(new Date(part.done_at)) : done ? 'Done' : hero.status === 'in_progress' ? 'On it' : 'Not yet'}</span>
+                  {!done && id !== me?.id
+                    ? (nudged.includes(id) ? <span className="w">Nudged</span> : <button className="hp-nudge" onClick={() => nudge(id, name)} aria-label={`Nudge ${name}`}>Nudge</button>)
+                    : <span className="w">{done && part?.done_at ? timeLabel(new Date(part.done_at)) : done ? 'Done' : hero.status === 'in_progress' ? 'On it' : 'Not yet'}</span>}
                 </div>
               )
             })}
