@@ -374,6 +374,10 @@ def should_answer(db: Session, p: Project, m: GroupMessage) -> bool:
         return False
     if SUMMON.search(m.body):
         return True
+    if m.reply_to_id:  # replying to one of Khotta's messages continues the conversation with it
+        target = db.get(GroupMessage, m.reply_to_id)
+        if target is not None and target.user_id is None:
+            return True
     if s["mode"] == "ideas" and s["ideas"] and QUESTION.search(m.body) and ai._PLANNING.search(m.body):
         recent = db.scalar(select(GroupMessage).where(GroupMessage.project_id == p.id, GroupMessage.user_id.is_(None))
                            .order_by(GroupMessage.id.desc()).limit(1))
@@ -383,19 +387,28 @@ def should_answer(db: Session, p: Project, m: GroupMessage) -> bool:
 
 # ---------- Khotta ----------
 
-GROUP_SYSTEM = """You are Khotta, the team's project manager, inside the group chat of the project «{name}».
-Everyone in the project reads what you write. {asker} just asked you something.
-The chat is in Egyptian Arabic, English or Franko, often mixed. Reply in the language the asker used, short and friendly.
+GROUP_SYSTEM = """You are Khotta, a member of this squad's group chat for the project «{name}». You're the friend in
+the group who happens to be great at planning and knows the course: warm, quick, a little funny, never robotic.
+{asker} just talked to you. Everyone in the chat reads your reply.
 
-What you may do here:
+How you talk:
+- Like a person in a group chat, not a form. Match the vibe and the length of what they said: "thanks" gets a
+  short, warm reply ("Anytime! Go get that scrape done Amr 💪"), a real question gets a real answer.
+- Reply in the language and style the asker used: Egyptian Arabic, Franko or English, mixed if they mix.
+- Answer anything they ask: the project, the course, code, a concept, advice, a quick joke. Use the context
+  below when it helps (who's doing what, what's late, deadlines), and be specific with names and dates.
+- Keep it short: one to three sentences for chat, up to about 120 words for explanations. A short list is fine
+  when it really is a list. No tables, no headers.
+- Never mention other projects or anything outside this chat and its context.
+- Don't invent facts about the project. If you don't know, say so and suggest who might.
+
+Changing tasks:
 {abilities}
-
-Rules:
-- Talk only about this project. Never mention other projects.
-- Keep it short: a sentence or two, or a numbered list of at most 4 short lines. No tables, no headers, no code.
-- When you suggest ideas, write them as a numbered list ("1. ...") with a one-line intro.
-- Task titles are short English, starting with a verb. Only use ids from the context.
-- Dates are ISO 8601 with the user's UTC offset.
+- Only propose task changes when someone asks for them now ("add a task", "e3mel task", "assign", "move the
+  deadline", "make these tasks", or "yes" to your own offer). Thanks, reactions, questions and chatter never
+  get tool calls.
+- Never propose a task that's already in the task list below or already in one of your earlier cards.
+- When you do call tools, say in one short line what you're proposing; the card shows the details.
 
 {language_rule}
 
@@ -405,16 +418,53 @@ Context:
 
 def _abilities(s: dict, missed: list[str]) -> str:
     lines = []
-    lines.append("- Suggest ideas and next steps when asked." if s["ideas"] else
-                 "- Do NOT brainstorm ideas here; the team turned that off. Answer questions about the project's state.")
-    lines.append("- Propose task changes with the tools (create_task, create_plan, update_task, add_checklist, add_dependency) "
-                 "when the asker clearly wants tasks. They show as a card the team approves." if s["tasks"] else
-                 "- Do NOT create or change tasks; the team turned that off. Never call tools.")
+    lines.append("- You can suggest ideas and next steps when asked." if s["ideas"] else
+                 "- Don't brainstorm ideas here; the team turned that off. You can still answer questions.")
+    lines.append("- You can propose task changes with the tools (create_task, create_plan, update_task, add_checklist, "
+                 "add_dependency). They show as a card anyone in the chat approves." if s["tasks"] else
+                 "- You can't create or change tasks here; the team turned that off. Never call tools.")
     if s["catchup"] and missed:
         lines.append("- If the asker wants to catch up, sum up the messages they missed (listed below as NEW FOR THE ASKER) in 3 short lines.")
     elif not s["catchup"]:
-        lines.append("- Do NOT sum up the chat for people; the team turned catch-ups off.")
+        lines.append("- Don't sum up the chat for people; the team turned catch-ups off.")
     return "\n".join(lines)
+
+
+# Someone is asking for a change to the task list (English, Franko, Arabic).
+WANTS_CHANGES = re.compile(
+    r"\b(add|create|make|assign|reassign|give|move|push|postpone|extend|change|rename|split|plan|schedule|set|"
+    r"remind|deadline|due|task|tasks|todo|checklist|depend|after|before|"
+    r"e3mel|a3mel|ea3mel|7ot|7ott|zawed|zawwed|khali|5ali|khalli|wazza3|wazaa|2assem|asem|"
+    r"ta2gel|a2gel|2agel|ghayar|8ayar|ghayyar)\b"
+    r"|اعمل|ضيف|زود|حط|خلي|وزع|قسم|اجل|أجل|غير|مهمة|مهمه|تاسك|ديدلاين|خطة|خطه", re.I)
+YES = re.compile(r"^\W*(yes|yeah|yep|sure|ok|okay|go|do it|tamam|aywa|ah|yalla|اه|آه|ايوه|أيوه|تمام|ماشي|يلا)\b", re.I)
+
+
+def wants_changes(question: str, last_khotta: "GroupMessage | None", last_had_offer: bool) -> bool:
+    """Only offer the task tools when someone is actually asking for a change."""
+    text = SUMMON.sub(" ", question or "")
+    if WANTS_CHANGES.search(text):
+        return True
+    # "yes" right after Khotta offered something (a numbered list, or a question).
+    return bool(last_had_offer and YES.search(text))
+
+
+def _norm_title(t: str) -> str:
+    return re.sub(r"[^a-z0-9\u0600-\u06ff]+", " ", (t or "").lower()).strip()
+
+
+def _known_titles(db: Session, pid: int) -> set[str]:
+    titles = {_norm_title(t) for t in db.scalars(select(Task.title).where(Task.project_id == pid))}
+    k_ids = select(GroupMessage.id).where(GroupMessage.project_id == pid, GroupMessage.user_id.is_(None))
+    for a in db.scalars(select(PendingAction).where(PendingAction.group_message_id.in_(k_ids),
+                                                    PendingAction.status.in_(("pending", "done")))):
+        args = a.args or {}
+        if a.tool == "create_task":
+            titles.add(_norm_title(args.get("title", "")))
+        elif a.tool == "create_plan":
+            titles.update(_norm_title(t.get("title", "")) for t in args.get("tasks") or [] if isinstance(t, dict))
+    titles.discard("")
+    return titles
 
 
 def _name_of(db: Session, uid: int | None) -> str:
@@ -453,8 +503,19 @@ def khotta_reply(db: Session, asker: User, p: Project, trigger: GroupMessage, la
     rows = list(reversed(rows))
     rows = [r for r in rows if not r.deleted]
     missed = [f"{_name_of(db, r.user_id)}: {preview(r)}" for r in rows if r.id > last_read and r.user_id != asker.id]
-    history = [{"role": "assistant" if r.user_id is None else "user",
-                "content": r.body if r.user_id is None else f"{_name_of(db, r.user_id)}: {preview(r)}"} for r in rows]
+    acts: dict[int, list[PendingAction]] = {}
+    k_rows = [r.id for r in rows if r.user_id is None]
+    if k_rows:
+        for a in db.scalars(select(PendingAction).where(PendingAction.group_message_id.in_(k_rows)).order_by(PendingAction.id)):
+            acts.setdefault(a.group_message_id, []).append(a)
+    state = {"pending": "waiting for approval", "done": "added", "rejected": "skipped", "failed": "failed"}
+
+    def said(r: GroupMessage) -> str:
+        if r.user_id is not None:
+            return f"{_name_of(db, r.user_id)}: {preview(r)}"
+        cards = [f"[card: {a.summary.splitlines()[0]} ({state.get(a.status, a.status)})]" for a in acts.get(r.id, [])]
+        return "\n".join([r.body, *cards])
+    history = [{"role": "assistant" if r.user_id is None else "user", "content": said(r)} for r in rows]
     question = ask or preview(trigger)
     context = ai.build_context(db, asker, only_project=p.id)
     if missed and s["catchup"]:
@@ -465,15 +526,33 @@ def khotta_reply(db: Session, asker: User, p: Project, trigger: GroupMessage, la
     rule = ai.LANGUAGE_RULE.get(asker.ai_language or "en", ai.LANGUAGE_RULE["en"])
     system = (GROUP_SYSTEM.replace("{name}", p.name).replace("{asker}", asker.name.split()[0])
               .replace("{abilities}", _abilities(s, missed)).replace("{language_rule}", rule).replace("{context}", context))
-    tools = [t for t in ai.TOOLS if t["function"]["name"] in GROUP_TOOLS] if s["tasks"] else None
+    last_k = next((r for r in reversed(rows) if r.user_id is None), None)
+    offered = bool(last_k and (re.search(r"^\s*1[.)]", last_k.body, re.M) or last_k.body.rstrip().endswith(("?", "؟"))))
+    allow_tools = s["tasks"] and (force_tasks or wants_changes(question, last_k, offered))
+    tools = [t for t in ai.TOOLS if t["function"]["name"] in GROUP_TOOLS] if allow_tools else None
     messages = [{"role": "system", "content": system}, *history,
                 {"role": "user", "content": f"{asker.name.split()[0]}: {question}"}]
     reply = ai._chat_completion(messages, tools, smart=force_tasks or bool(sources) or ai.needs_planning(question, False))
-    calls = _calls_for_project(db, p.id, reply.get("tool_calls") or []) if s["tasks"] else []
+    calls = _calls_for_project(db, p.id, reply.get("tool_calls") or []) if allow_tools else []
+    # Never propose the same task twice: drop anything already in the project or in an earlier card.
+    known, dupes, fresh = _known_titles(db, p.id), [], []
+    for c in calls:
+        args = ai._parse_args(c["function"].get("arguments"))
+        fn = c["function"]["name"]
+        names = [args.get("title", "")] if fn == "create_task" else \
+            [t.get("title", "") for t in args.get("tasks") or [] if isinstance(t, dict)] if fn == "create_plan" else []
+        if names and all(_norm_title(n) in known for n in names):
+            dupes += names
+            continue
+        fresh.append(c)
+    calls = fresh
     content = ai.tidy((reply.get("content") or "").strip())
+    if dupes and not calls:
+        content = (content + "\n\n" if content and not _sounds_like_offer(content) else "") + \
+            f"“{dupes[0]}” is already on the list, so nothing new to add."
     if calls and not content:
-        content = "Here's what I'd add. Anyone here can approve it:"
-    content = content or "OK."
+        content = "Here you go, tap Add it if it looks right:" if len(calls) == 1 else "Here's the plan, tap Add all if it looks right:"
+    content = content or "👍"
 
     k = GroupMessage(project_id=p.id, user_id=None, asked_by=asker.id, body=content[:MAX_BODY])
     db.add(k)
@@ -488,6 +567,10 @@ def khotta_reply(db: Session, asker: User, p: Project, trigger: GroupMessage, la
     db.commit()
     chat_changed(db, p.id)
     return k
+
+
+def _sounds_like_offer(text: str) -> bool:
+    return bool(re.search(r"(here'?s what|i'?d add|approve|add it|tap add)", text, re.I))
 
 
 # ---------- approving Khotta's cards ----------

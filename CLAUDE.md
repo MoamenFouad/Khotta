@@ -165,8 +165,13 @@ frontend/src/
   everyone else who hasn't muted it, and an @Name mention also lands in that person's inbox.
   Khotta settings live on the project (`chat_khotta`, `chat_mode` mention or ideas, `chat_ideas`,
   `chat_tasks`, `chat_catchup`) and anyone in the project can change them in Chat info. Khotta
-  answers only when it's in the chat and someone types @Khotta, or in "ideas" mode when a planning
-  question comes up and it hasn't spoken in 10 minutes. It sees only that project
+  answers when it's in the chat and someone types @Khotta or replies to one of its messages, or in
+  "ideas" mode when a planning question comes up and it hasn't spoken in 10 minutes. It talks like a
+  friend in the group (`GROUP_SYSTEM`): matches the asker's language and length, answers anything
+  (course, code, advice, banter), and only gets the task tools when someone asks for a change
+  (`groupchat.WANTS_CHANGES`, or "yes" right after its own offer). Its history includes each card it
+  proposed with what happened to it ("added", "skipped"), and a task already in the project or in an
+  earlier card is never proposed again (`_known_titles`). It sees only that project
   (`ai.build_context(only_project=...)`), never applies changes on its own in a group: proposals are
   `PendingAction` rows with `group_message_id`, limited to task tools inside the project, and anyone
   in the project approves them (`/api/chat-actions/{id}/approve`, run with the approver's own

@@ -1216,7 +1216,7 @@ def test_khotta_in_group_proposes_and_anyone_approves(c, team, monkeypatch):
         ]}
     monkeypatch.setattr(ai, "_chat_completion", llm)
 
-    r = c.post(f"/api/projects/{pid}/chat", headers=H(ya["token"]), json={"body": "@Khotta 3andak ideas lel demo?"})
+    r = c.post(f"/api/projects/{pid}/chat", headers=H(ya["token"]), json={"body": "@Khotta 3andak ideas lel demo? w e3mel task lel backup video"})
     k = r.json()["khotta"]
     assert k and k["khotta"] and k["asked_by"] == ya["id"] and "Live demo" in k["body"]
     # Only the task create survives, and it lands in this project, not the other one.
@@ -1662,3 +1662,54 @@ def test_study_material_ask_and_quiz(c, team, monkeypatch):
     assert m2["filename"] == "notes.txt"
     assert c.delete(f"/api/projects/{pid}/study/materials/{mid}", headers=H(mo["token"])).status_code == 200  # admin
     assert c.delete(f"/api/projects/{pid}/study/materials/{m2['id']}", headers=H(ya["token"])).status_code == 403
+
+
+def test_khotta_chats_like_a_person_and_never_repeats_a_task(c, team, monkeypatch):
+    import json as _j
+    mo, ya = team["Mo"], team["Yassin"]
+    pid = _chat_project(c, team, "Chatty")
+    seen = []
+    reply = {"content": "", "tool_calls": []}
+
+    def llm(messages, tools, **kw):
+        seen.append((messages, tools))
+        return dict(reply)
+    monkeypatch.setattr(ai, "_chat_completion", llm)
+    task = lambda title: {"id": "t", "type": "function", "function": {"name": "create_task",
+                          "arguments": _j.dumps({"project_id": pid, "title": title, "assignee_id": ya["id"]})}}
+
+    # Asked for a task: the tools are offered and a card comes back.
+    reply.update(content="", tool_calls=[task("Scrape Egyptian local brands")])
+    k = c.post(f"/api/projects/{pid}/chat", headers=H(ya["token"]), json={"body": "@Khotta add a task for Amr to scrape local brands"}).json()["khotta"]
+    assert seen[-1][1] and len(k["actions"]) == 1 and "Add it" in k["body"]
+    c.post(f"/api/chat-actions/{k['actions'][0]['id']}/approve", headers=H(mo["token"]))
+
+    # "thank u bro": no tools at all, a normal reply, and Khotta's history shows the card was added.
+    reply.update(content="Anytime! Go get it 💪", tool_calls=[task("Patch 2 scrape egyptian local brands")])
+    k = c.post(f"/api/projects/{pid}/chat", headers=H(ya["token"]), json={"body": "@Khotta thank u bro"}).json()["khotta"]
+    assert seen[-1][1] is None and k["actions"] == [] and k["body"] == "Anytime! Go get it 💪"
+    history = "\n".join(m["content"] for m in seen[-1][0])
+    assert "[card: New task in Chatty: “Scrape Egyptian local brands”" in history and "(added)]" in history
+    assert "friend in" in seen[-1][0][0]["content"]
+
+    # Even when asked, a task that's already there isn't proposed again.
+    reply.update(content="Here's what I'd add:", tool_calls=[task("Scrape egyptian local brands!")])
+    k = c.post(f"/api/projects/{pid}/chat", headers=H(ya["token"]), json={"body": "@Khotta add the scraping task"}).json()["khotta"]
+    assert k["actions"] == [] and "already on the list" in k["body"]
+
+    # Replying to Khotta's message keeps the conversation going without typing @Khotta.
+    reply.update(content="It's due Monday.", tool_calls=[])
+    n = len(seen)
+    r = c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "when is it due", "reply_to": k["id"]}).json()
+    assert len(seen) == n + 1 and r["khotta"]["body"] == "It's due Monday."
+    # A reply to a person doesn't summon it.
+    c.post(f"/api/projects/{pid}/chat", headers=H(ya["token"]), json={"body": "tamam", "reply_to": r["message"]["id"]})
+    assert len(seen) == n + 1
+
+    # "yes" right after Khotta offers something gets the tools.
+    reply.update(content="Want me to add a test task too?", tool_calls=[])
+    c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "@Khotta should we test the scraper?"})
+    assert seen[-1][1] is None
+    reply.update(content="", tool_calls=[task("Test the scraper")])
+    k = c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "@Khotta yes"}).json()["khotta"]
+    assert seen[-1][1] and len(k["actions"]) == 1
