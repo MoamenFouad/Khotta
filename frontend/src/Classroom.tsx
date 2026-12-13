@@ -122,9 +122,9 @@ function CoursePicker({ courses, onCancel, onSave }: {
           <p className="footnote">Pick the project each class’s deadlines go into. Teammates who link the same class share the same tasks.</p>
           <div className="list">
             {(courses || []).map((c) => (
-              <label key={c.id} className="row two-line">
+              <label key={c.id} className="row two-line class-row">
                 <span className="grow" style={{ minWidth: 0 }}>
-                  <span className="t2 one-line">{c.name}</span>
+                  <span className="t2 clamp2">{c.name}</span>
                   <span className="s one-line">{c.section || (c.suggested_project_id && !c.decided ? 'A teammate linked this class' : 'Google Classroom')}</span>
                 </span>
                 <span className="pick">

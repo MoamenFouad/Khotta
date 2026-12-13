@@ -1880,3 +1880,20 @@ def test_whats_new_shows_once_to_people_who_were_here_before(c, team):
     ts = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "whatsNew.ts").read_text()
     ids = re.findall(r"id: '(\d{4}-\d{2}-\d{2})'", ts)
     assert ids and max(ids) == whatsnew.LATEST
+
+
+def test_class_picker_keeps_room_for_class_names():
+    # iPhone makes a <select> as wide as its longest option (a long project name). The picker in
+    # Settings rows must be able to shrink, or the class names in Your Classes collapse to one letter.
+    import re
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[2] / "frontend" / "src"
+    css = (src / "index.css").read_text()
+    pick = re.search(r"^\.pick \{([^}]*)\}", css, re.M).group(1)
+    assert "flex: none" not in pick and "min-width: 0" in pick and "max-width" in pick
+    select = re.search(r"^\.pick select \{([^}]*)\}", css, re.M).group(1)
+    assert "max-width: 100%" in select and "text-overflow: ellipsis" in select
+    assert re.search(r"^\.row\.class-row \.pick \{[^}]*max-width", css, re.M)
+    tsx = (src / "Classroom.tsx").read_text()
+    assert 'className="row two-line class-row"' in tsx and 'className="t2 clamp2"' in tsx
