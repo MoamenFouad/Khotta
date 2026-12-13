@@ -1897,3 +1897,22 @@ def test_class_picker_keeps_room_for_class_names():
     assert re.search(r"^\.row\.class-row \.pick \{[^}]*max-width", css, re.M)
     tsx = (src / "Classroom.tsx").read_text()
     assert 'className="row two-line class-row"' in tsx and 'className="t2 clamp2"' in tsx
+
+
+def test_tab_bar_lens_magnifies_the_tabs():
+    # The Liquid Glass lens holds a copy of the tabs that moves against it, so scaling the lens enlarges
+    # what's under it. Both must move with the same transition, or the copy slides off the real tabs.
+    import re
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[2] / "frontend" / "src"
+    app = (src / "App.tsx").read_text(encoding="utf-8")
+    assert 'className="lens-view"' in app and 'className="lens-tab"' in app
+    assert "translateX(${-px}px)" in app  # the copy moves back as far as the lens moves
+    assert "setProperty('--sy'" in app  # the filled band inside the lens follows its height scale
+    css = (src / "index.css").read_text(encoding="utf-8")
+    view = re.search(r"^\.lens-view \{([^}]*)\}", css, re.M).group(1)
+    assert "transition: inherit" in view and "calc(400% + 8px)" in view
+    assert re.search(r"^\.tabbar \.lens \{[^}]*overflow: hidden", css, re.M)
+    assert "-webkit-mask-composite: xor" in css  # the rainbow rim in Safari
+    assert "—" not in app and "—" not in css
