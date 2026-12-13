@@ -1319,3 +1319,50 @@ input.field2[type="datetime-local"] { text-align: left; }
 .wn-row-d { font-size: 13px; line-height: 18px; color: var(--label2); margin-top: 3px; }
 .wn-go { font-size: 13px; font-weight: 600; color: var(--link); margin-top: 6px; display: inline-flex; align-items: center; gap: 3px; }
 .wn-go svg { stroke: currentColor !important; }
+
+/* Liquid Glass lens as a magnifier (see TabBar in App.tsx). The lens holds a copy of the tabs, drawn as if each
+   were lit, that moves against the lens so it lines up with the real ones; scaling the lens enlarges the copy.
+   At rest it looks like before. Pressed, it turns clear, grows past the bar and gets a rainbow rim. */
+.tabbar .lens { z-index: 2; overflow: hidden; isolation: isolate; }
+.lens-view {
+  position: absolute; left: -4px; top: -4px; width: calc(400% + 8px); height: calc(100% + 8px); padding: 0 4px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; transition: inherit;
+}
+.lens-tab { position: relative; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; font-weight: 600; color: var(--label); }
+.lens-tab svg { color: var(--accent-text); }
+.tabbar .lens::before, .tabbar .lens::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .25s; }
+/* The rim splits light into colors, strongest on the sides, like the edge of a real lens. */
+.tabbar .lens::before {
+  z-index: 2; padding: 2.5px;
+  background: conic-gradient(from 90deg, #ff4d6d, #ffb84d 12%, #fff36b 18%, #5ef2a0 26%, #4fc3ff 34%, #8a7dff 42%, rgba(255, 255, 255, 0) 48%, rgba(255, 255, 255, 0) 52%, #ff6ad5 58%, #ff4d6d 66%, #ffb84d 74%, #5ef2a0 82%, #4fc3ff 90%, rgba(255, 255, 255, 0) 96%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  filter: blur(1.5px);
+}
+/* Curved glass: brighter toward the edge, a soft shade along the top and bottom inside. */
+.tabbar .lens::after {
+  z-index: 1;
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.35) 92%, rgba(255, 255, 255, 0.7) 100%);
+  box-shadow: inset 0 7px 9px -7px rgba(20, 33, 61, 0.28), inset 0 -7px 9px -7px rgba(20, 33, 61, 0.22);
+}
+.tabbar.pressing .lens::before { opacity: .75; }
+.tabbar.pressing .lens::after { opacity: 1; }
+.tabbar.pressing .lens-view { filter: drop-shadow(.6px 0 0 rgba(255, 50, 90, 0.3)) drop-shadow(-.6px 0 0 rgba(0, 150, 255, 0.3)); }
+/* Where the lens overlaps the bar it is filled (--band), so the real tabs under it don't show through next to the
+   enlarged copy; above and below the bar it is clear. --sy is the lens's height scale, set in TabBar. */
+.tabbar .lens { --band: #FFFDF8; --band-top: calc(50% - var(--tabbar) / 2 / var(--sy, 1)); --band-end: calc(50% + var(--tabbar) / 2 / var(--sy, 1)); }
+:root[data-theme="dark"] .tabbar .lens { --band: #121A2E; }
+.tabbar.pressing .lens, .tabbar.dragging .lens {
+  background: linear-gradient(transparent var(--band-top), var(--band) var(--band-top), var(--band) var(--band-end), transparent var(--band-end)), rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.95), inset 0 -1px 1px rgba(255, 255, 255, 0.6), inset 0 0 0 .5px rgba(255, 255, 255, 0.8), 0 12px 28px var(--glass-shade), 0 2px 6px var(--glass-shade);
+}
+:root[data-theme="dark"] .tabbar.pressing .lens, :root[data-theme="dark"] .tabbar.dragging .lens {
+  background: linear-gradient(transparent var(--band-top), var(--band) var(--band-top), var(--band) var(--band-end), transparent var(--band-end)), rgba(247, 240, 229, 0.05);
+  box-shadow: inset 0 1.5px 1px rgba(247, 240, 229, 0.45), inset 0 -1px 1px rgba(247, 240, 229, 0.2), inset 0 0 0 .5px rgba(247, 240, 229, 0.3), 0 12px 28px rgba(0, 0, 0, 0.6);
+}
+:root[data-theme="dark"] .tabbar .lens::after {
+  background: radial-gradient(closest-side, rgba(247, 240, 229, 0) 70%, rgba(247, 240, 229, 0.1) 92%, rgba(247, 240, 229, 0.3) 100%);
+  box-shadow: inset 0 8px 10px -7px rgba(0, 0, 0, 0.6), inset 0 -8px 10px -7px rgba(0, 0, 0, 0.5);
+}
+:root[data-theme="dark"] .tabbar.pressing .lens::before { opacity: .9; }
+@media (prefers-reduced-motion: reduce) { .tabbar .lens::before, .tabbar .lens::after { transition: none; } }

@@ -23,6 +23,8 @@ import WhatsNewPage, { WhatsNewSlides } from './WhatsNew'
  * Like iOS: press anywhere on the bar and the glass lens jumps under your finger and swells; drag and it follows
  * (stretching a little with speed); let go and it springs onto the nearest tab and opens it. Taps and the keyboard
  * still work as plain links.
+ * The lens is a magnifier: it holds a copy of the tabs (`.lens-view`) that slides the opposite way, so the copy
+ * lines up with the real tabs and the lens's own scale enlarges what's under it, with a rainbow rim while pressed.
  */
 function TabBar() {
   const loc = useLocation()
@@ -30,6 +32,7 @@ function TabBar() {
   const { chatUnread } = useApp()
   const navRef = useRef<HTMLElement>(null)
   const lensRef = useRef<HTMLSpanElement>(null)
+  const viewRef = useRef<HTMLSpanElement>(null)
   const drag = useRef<{ id: number; x0: number; lastX: number; lastT: number; moved: boolean } | null>(null)
   const swallowClick = useRef(false)
   const [hover, setHover] = useState<number | null>(null)
@@ -44,10 +47,25 @@ function TabBar() {
   const idx = Math.max(0, tabs.findIndex((t) => t.on))
   const hidden = loc.pathname.startsWith('/assistant')
 
-  // The lens sits on the current tab whenever nobody is dragging it.
+  /** Move the lens to px (from the first tab) and scale it; the copy inside moves back so it stays lined up. */
+  const place = (px: number, sx = 1, sy = 1) => {
+    if (lensRef.current) {
+      lensRef.current.style.transform = `translateX(${px}px) scale(${sx}, ${sy})`
+      lensRef.current.style.setProperty('--sy', String(sy))
+    }
+    if (viewRef.current) viewRef.current.style.transform = `translateX(${-px}px)`
+  }
+  const rest = (i: number) => { if (navRef.current) place(i * geometry().slot) }
+
+  // The lens sits on the current tab whenever nobody is dragging it, also after the bar changes width.
   useEffect(() => {
-    if (!drag.current && lensRef.current) lensRef.current.style.transform = `translateX(${idx * 100}%)`
-  }, [idx, hidden])
+    if (!drag.current) rest(idx)
+    const nav = navRef.current
+    if (!nav || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => { if (!drag.current) rest(idx) })
+    ro.observe(nav)
+    return () => ro.disconnect()
+  }, [idx, hidden])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const geometry = () => {
     const r = navRef.current!.getBoundingClientRect()
@@ -63,7 +81,7 @@ function TabBar() {
     const { r, slot } = geometry()
     const px = Math.min((tabs.length - 1) * slot, Math.max(0, clientX - r.left - 4 - slot / 2))
     const stretch = Math.min(0.22, Math.abs(speed) * 0.12)
-    if (lensRef.current) lensRef.current.style.transform = `translateX(${px}px) scale(${1.14 + stretch}, ${1.16 - stretch * 0.5})`
+    place(px, 1.36 + stretch, 1.4 - stretch * 0.5)
   }
 
   const onDown = (e: React.PointerEvent) => {
@@ -91,7 +109,7 @@ function TabBar() {
     drag.current = null
     navRef.current?.classList.remove('pressing', 'dragging')
     const target = cancelled ? idx : slotAt(e.clientX)
-    if (lensRef.current) lensRef.current.style.transform = `translateX(${target * 100}%)`
+    rest(target)
     setHover(null)
     swallowClick.current = true  // the link's own click would land on the bar after pointer capture
     window.setTimeout(() => { swallowClick.current = false }, 400)
@@ -100,12 +118,19 @@ function TabBar() {
 
   if (hidden) return null
   const lit = hover ?? idx
+  const badge = chatUnread > 0 ? <span className="tab-count">{chatUnread > 99 ? '99+' : chatUnread}</span> : null
   return (
     <div className="tabbar-wrap">
       <nav ref={navRef} className="tabbar glass" aria-label="Main"
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={(e) => finish(e)} onPointerCancel={(e) => finish(e, true)}
         onClickCapture={(e) => { if (swallowClick.current) { e.preventDefault(); e.stopPropagation(); swallowClick.current = false } }}>
-        <span ref={lensRef} className="lens" aria-hidden="true" />
+        <span ref={lensRef} className="lens" aria-hidden="true">
+          <span ref={viewRef} className="lens-view">
+            {tabs.map((t) => (
+              <span key={t.to} className="lens-tab">{t.icon()}{t.label}{t.to === '/chats' && badge}</span>
+            ))}
+          </span>
+        </span>
         {tabs.map((t, i) => (
           <NavLink key={t.to} to={t.to} end={t.to === '/'} className={() => (i === lit ? 'lit' : '')} aria-current={t.on ? 'page' : undefined}
             draggable={false}>

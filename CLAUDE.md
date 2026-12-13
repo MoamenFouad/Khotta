@@ -119,7 +119,11 @@ frontend/src/
   for Khotta. Like iOS, press anywhere on it and the lens jumps under the finger and swells; drag
   and it follows, stretching with speed; release springs it onto the nearest tab and opens it
   (pointer events with capture in `TabBar`, `.pressing` and `.dragging` classes; the highlighted
-  tab uses `.lit`, because NavLink adds its own `.active`). Taps and the keyboard still work. Today's title row has the bell (Notifications), a gear (Settings) and your photo
+  tab uses `.lit`, because NavLink adds its own `.active`). The lens is a magnifier: it holds a copy of the
+  tabs (`.lens-view`, all drawn lit) that moves against the lens so it lines up with the real ones, so the lens's
+  own scale enlarges what's under it; pressed, it grows past the bar, turns clear above and below it, and gets a
+  rainbow rim (`place()` in `TabBar` sets the transforms and `--sy`). Safari can't bend the page behind with SVG
+  filters in `backdrop-filter`, so only the tabs are magnified. Taps and the keyboard still work. Today's title row has the bell (Notifications), a gear (Settings) and your photo
   (Profile). Profile and Settings are separate pages: Profile (`pages/Profile.tsx`) is your photo,
   name, stats (`GET /api/auth/me/stats`), your projects, Change password
   (`POST /api/auth/me/password`, needs the current one unless the account has none yet) and Sign out; Settings is Khotta,
