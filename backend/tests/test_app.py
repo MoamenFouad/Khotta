@@ -1906,47 +1906,17 @@ def test_class_picker_keeps_room_for_class_names():
     assert 'className="row two-line class-row"' in tsx and 'className="t2 clamp2"' in tsx
 
 
-def test_tab_bar_lens_magnifies_the_tabs():
-    # The Liquid Glass lens holds a copy of the tabs that moves against it, so scaling the lens enlarges
-    # what's under it. Both must move with the same transition, or the copy slides off the real tabs.
-    import re
+def test_tab_bar_is_the_plain_sliding_lens():
+    # Mo chose the original tab bar over the magnifying glass versions (13 Dec 2026): the lens is an empty
+    # pill that slides and swells under the finger, with no copy of the tabs inside it.
     from pathlib import Path
 
     src = Path(__file__).resolve().parents[2] / "frontend" / "src"
     app = (src / "App.tsx").read_text(encoding="utf-8")
-    assert 'className="lens-view"' in app and 'className="lens-tab"' in app
-    assert "translateX(${-px}px)" in app  # the copy moves back as far as the lens moves
-    assert "setProperty('--sy'" in app  # the filled band inside the lens follows its height scale
+    assert '<span ref={lensRef} className="lens" aria-hidden="true" />' in app
+    assert "lens-view" not in app and "glideTo" not in app
     css = (src / "index.css").read_text(encoding="utf-8")
-    view = re.search(r"^\.lens-view \{([^}]*)\}", css, re.M).group(1)
-    assert "transition: inherit" in view and "calc(400% + 8px)" in view
-    assert re.search(r"^\.tabbar \.lens \{[^}]*overflow: hidden", css, re.M)
-    assert "-webkit-mask-composite: xor" in css  # the rainbow rim in Safari
-    assert "\u2014" not in app and "\u2014" not in css
-
-
-def test_tab_bar_glass_glides_like_ios():
-    # Like iOS 26: a tap lifts the pill into glass that glides to the tab and then settles, and only the rim
-    # shows the larger, color-split copy. The resting pill is opaque and its background doesn't fade, so the
-    # real tab under it never shows next to the enlarged copy while the glass settles.
-    import re
-    from pathlib import Path
-
-    src = Path(__file__).resolve().parents[2] / "frontend" / "src"
-    app = (src / "App.tsx").read_text(encoding="utf-8")
-    finish = app[app.index("const finish ="):app.index("if (hidden) return null")]
-    assert "glideTo(target)" in finish  # a tap or a release glides, it doesn't just slide the pill
-    assert "settleTimer.current = window.setTimeout(() => rest(i), GLIDE_MS)" in app
-    assert "prefers-reduced-motion: reduce" in app  # no glide for people who turn motion down
-    assert 'className="lens-zone edge"' in app and "mag * 1.12" in app
-    css = (src / "index.css").read_text(encoding="utf-8")
-    glass = css[css.index("/* Liquid Glass lens (see TabBar"):]
-    for rule in re.findall(r"^\.tabbar[^{]*\.lens \{[^}]*transition:([^;]*);", glass, re.M):
-        assert "background" not in rule
-    assert re.search(r"^\.lens-zone\.edge \{[^}]*visibility: hidden", glass, re.M)
-    assert re.search(r"^\.tabbar\.pressing \{ transform: scale", glass, re.M)  # the bar swells a touch
-    root = css[css.index(":root {"):css.index("}", css.index(":root {"))]
-    assert "--lens-solid: #" in root
+    assert "lens-view" not in css and "lens-zone" not in css and "--lens-solid" not in css
 
 
 def test_classroom_automatic_sync(c, team, monkeypatch):
