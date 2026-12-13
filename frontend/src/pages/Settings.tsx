@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Me } from '../api'
+import { ClassroomSection } from '../Classroom'
 import { Avatar, I } from '../components'
 import { disablePush, enablePush, isSubscribed, pushPermission } from '../push'
 import { useApp } from '../store'
@@ -200,6 +201,8 @@ export default function Settings() {
           )}
         </div>
       </section>
+
+      <ClassroomSection />
 
       <AIConnector />
     </main>

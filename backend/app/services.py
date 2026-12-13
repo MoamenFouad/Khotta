@@ -170,6 +170,8 @@ def task_out(db: Session, t: Task) -> dict:
         "checklist_total": len(checks),
         "checklist_done": sum(1 for c in checks if c),
         "comment_count": db.scalar(select(func.count()).select_from(TaskComment).where(TaskComment.task_id == t.id)) or 0,
+        "source": t.source,
+        "external_url": t.external_url,
     }
 
 

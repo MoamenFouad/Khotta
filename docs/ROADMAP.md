@@ -83,10 +83,12 @@ Claude key, photos of briefs can't be read. PDFs and slides are fine.
   pastes it in Settings. The server reads it every few hours and adds assignments and quizzes as
   tasks (no duplicates, updates when dates move). Needs: confirm E-JUST's Moodle allows calendar
   export (Calendar, Import or export calendars, Export).
-- Google Classroom: sign in with Google and read the student's coursework with the
-  `classroom.courses.readonly` and `classroom.coursework.me.readonly` scopes. A public app using
-  these scopes needs Google's verification, and the university's Google Workspace admin may have to
-  allow the app. Start with the team as test users.
+- Google Classroom: built as a Sync button in Settings (read-only scopes, no stored Google token).
+  Needs from Mo: enable the Classroom API in the Google Cloud project of `GOOGLE_CLIENT_ID`, add the
+  two scopes on the consent screen, add the squad as test users, and try it with an E-JUST account
+  (the university's admin may have to trust the client id). Next: automatic sync every few hours,
+  which needs `GOOGLE_CLIENT_SECRET`, stored refresh tokens and Google's verification (test users'
+  tokens expire after 7 days).
 - Calendar out: a private `.ics` link so tasks show up in the iPhone Calendar.
 - Paste from WhatsApp in the Khotta chat too (it already works in group chats).
 

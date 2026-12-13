@@ -2,10 +2,19 @@
 
 declare global {
   interface Window {
-    google?: { accounts: { id: {
-      initialize: (o: { client_id: string; callback: (r: { credential: string }) => void; ux_mode?: string; itp_support?: boolean }) => void
-      renderButton: (el: HTMLElement, o: Record<string, unknown>) => void
-    } } }
+    google?: { accounts: {
+      id: {
+        initialize: (o: { client_id: string; callback: (r: { credential: string }) => void; ux_mode?: string; itp_support?: boolean }) => void
+        renderButton: (el: HTMLElement, o: Record<string, unknown>) => void
+      }
+      oauth2?: {
+        initTokenClient: (o: {
+          client_id: string; scope: string; prompt?: string; login_hint?: string
+          callback: (r: { access_token?: string; error?: string; scope?: string }) => void
+          error_callback?: (e: { type?: string }) => void
+        }) => { requestAccessToken: (o?: Record<string, unknown>) => void }
+      }
+    } }
     AppleID?: { auth: { init: (o: Record<string, unknown>) => void } }
   }
 }
@@ -58,3 +67,25 @@ export async function mountApple(clientId: string, onToken: (r: SocialResult) =>
   document.addEventListener('AppleIDSignInOnFailure', bad)
   return () => { document.removeEventListener('AppleIDSignInOnSuccess', ok); document.removeEventListener('AppleIDSignInOnFailure', bad) }
 }
+
+/** Asks Google for a one-hour, read-only Classroom token. Call it straight from a tap: it opens Google's popup. */
+export async function classroomToken(clientId: string, scopes: string[]): Promise<string> {
+  await script('https://accounts.google.com/gsi/client')
+  const o = window.google?.accounts.oauth2
+  if (!o) throw new Error('Google didn’t load. Check your connection.')
+  return new Promise((ok, fail) => {
+    const client = o.initTokenClient({
+      client_id: clientId, scope: scopes.join(' '),
+      callback: (r) => {
+        if (r.error || !r.access_token) return fail(new Error(r.error === 'access_denied' ? 'Khotta needs permission to see your classes.' : 'Google didn’t finish. Try again.'))
+        const granted = (r.scope || '').split(' ')
+        if (!scopes.every((x) => granted.includes(x))) return fail(new Error('Khotta needs both permissions: your classes and your coursework.'))
+        ok(r.access_token)
+      },
+      error_callback: (e) => fail(new Error(e?.type === 'popup_closed' ? 'Google closed before you finished.' : 'Couldn’t open Google. Allow popups and try again.')),
+    })
+    client.requestAccessToken()
+  })
+}
+
+export const preloadGoogle = () => script('https://accounts.google.com/gsi/client')

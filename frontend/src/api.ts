@@ -82,7 +82,13 @@ export interface Task {
   checklist_total: number
   checklist_done: number
   comment_count: number
+  source?: 'classroom' | null      // imported from Google Classroom
+  external_url?: string | null     // the assignment in Classroom
 }
+
+export interface ClassroomStatus { available: boolean; scopes: string[]; linked: number; skipped: number; tasks: number; last_sync: string | null }
+export interface ClassroomCourse { id: string; name: string; section: string; project_id: number | null; skipped: boolean; decided: boolean; suggested_project_id: number | null }
+export interface ClassroomSync { added: number; updated: number; done: number; courses: ClassroomCourse[] }
 
 export interface ChecklistItem { id: number; text: string; done: boolean; position: number }
 export interface Comment { id: number; task_id: number; user_id: number | null; body: string; created_at: string }

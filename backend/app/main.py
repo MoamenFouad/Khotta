@@ -11,7 +11,7 @@ from . import migrate, models  # noqa: F401  (registers tables)
 from .config import get_settings
 from .db import Base, engine
 from . import realtime
-from .routers import assistant, auth_routes, chats, notifications, photos, projects, study, team, mcp
+from .routers import assistant, auth_routes, chats, classroom, notifications, photos, projects, study, team, mcp
 from .scheduler import loop
 from .services import ServiceError
 
@@ -36,7 +36,7 @@ async def service_error(_: Request, exc: ServiceError):
     return JSONResponse({"detail": exc.message}, status_code=exc.status)
 
 
-for r in (auth_routes, team, projects, photos, chats, study, notifications, assistant, mcp, realtime):
+for r in (auth_routes, team, projects, photos, chats, study, classroom, notifications, assistant, mcp, realtime):
     app.include_router(r.router)
 
 

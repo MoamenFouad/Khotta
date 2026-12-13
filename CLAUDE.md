@@ -56,7 +56,7 @@ backend/app/
   models.py        tables: workspace, user, project, member, task, task_assignees, dependency,
                    checklist, comment, chat, attachment, pending action, notification, reminder log, photo,
                    group message, group read, chat media and group reaction (project group chats), nudge,
-                   material and material chunk (course slides for Study)
+                   material and material chunk (course slides for Study), classroom link (Google Classroom class to project)
   services.py      business rules: permissions, tasks, assignees, activity log, notifications
   ai.py            assistant: context, tools (TOOLS), approval flow, plan check, reply tidying
   architect.py     "plan a project from an idea": design call, then deterministic scheduling
@@ -73,9 +73,10 @@ backend/app/
   realtime.py      the WebSocket hub: tells project members their chat changed, relays typing
   study.py         course material: split by page or slide, BM25 search, cited answers, checked quizzes
   social.py        Sign in with Google and Apple: verifies the provider's ID token
+  classroom.py     Google Classroom deadlines: checks the Google token, imports coursework as tasks
   nudges.py        nudge a teammate about a task, once a day per task and person
   migrate.py       forward-only column migrations and backfills
-  routers/         auth_routes, projects, team, photos, chats, study, assistant, notifications, mcp (AI connector)
+  routers/         auth_routes, projects, team, photos, chats, study, classroom, assistant, notifications, mcp (AI connector)
 backend/tests/test_app.py   all backend tests (pytest)
 frontend/src/
   pages/           Today, Projects, ProjectBoard, Study, Chats, GroupChat, ChatInfo, Team, Assistant, Inbox, Profile, Settings, Login,
@@ -86,7 +87,8 @@ frontend/src/
   api.ts           API types and fetch helper; Rich.tsx renders assistant replies
   useRecorder.ts   mic recording with live transcript snapshots; push.ts for notifications
   realtime.ts      the app's WebSocket: reconnects with backoff, onLive() listeners, sendTyping()
-  social.ts        loads Google's and Apple's sign-in scripts and buttons, returns the ID token
+  social.ts        loads Google's and Apple's sign-in scripts and buttons, returns the ID token; classroomToken() for Classroom
+  Classroom.tsx    Settings section for Google Classroom and the class to project picker
   theme.ts         Appearance choice (System, Light, Dark)
   covers.ts        default project covers (SVG, seeded by project id)
 ```
@@ -197,6 +199,22 @@ frontend/src/
   itself, and Profile offers "Set a password" without a current one. Apple needs a paid Apple
   Developer Program membership, a Services ID with the domain and `https://khotta.onrender.com/login`
   as return URL. Neither has been tried on a real iPhone Home Screen app yet.
+- **Google Classroom deadlines.** Settings shows a Google Classroom section when `GOOGLE_CLIENT_ID`
+  is set (`Classroom.tsx`). Sync asks Google, from the tap, for a one-hour access token with two
+  read-only scopes (`classroom.courses.readonly`, `classroom.coursework.me.readonly`; Google Identity
+  Services token client in `social.ts`) and sends it to `POST /api/classroom/sync`. `classroom.py` checks
+  with Google's tokeninfo that it was issued for our client id with both scopes, uses it for this sync
+  only and never stores it (no refresh tokens, so no background sync yet). Each person links each class
+  to a project or skips it (`PUT /api/classroom/links`, `classroom_links` table, `new_project` makes a
+  project named after the class); a project a teammate already linked the class to is suggested.
+  Published coursework with a due date (UTC in Classroom; no time means 23:59) becomes a task with
+  `source` "classroom", `external_id` (the coursework id) and `external_url`; nothing more than 7 days
+  past is imported. The same coursework in the same project is one task: a second student syncing it is
+  added as an assignee. Every sync updates the title and due date from Classroom, and TURNED_IN or
+  RETURNED marks only that person's part done. Work deleted in Classroom leaves the task alone. While
+  the Google app is in Testing, only listed test users can connect, and a university Google Workspace
+  admin may have to trust the client id. `GET /api/classroom` is the status (linked classes, task count,
+  last sync).
 - **Nudge.** Anyone in the project can nudge someone on a task who hasn't finished their part
   (`POST /api/tasks/{id}/nudge {user_id}`, `nudges.py`): from the task sheet's progress card or the
   Today countdown card. One nudge per task and person a day, whoever sends it (429 after that;

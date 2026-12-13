@@ -1713,3 +1713,131 @@ def test_khotta_chats_like_a_person_and_never_repeats_a_task(c, team, monkeypatc
     reply.update(content="", tool_calls=[task("Test the scraper")])
     k = c.post(f"/api/projects/{pid}/chat", headers=H(mo["token"]), json={"body": "@Khotta yes"}).json()["khotta"]
     assert seen[-1][1] and len(k["actions"]) == 1
+
+
+def _fake_classroom(monkeypatch, people, courses, work, subs):
+    """A stand-in for Google: people maps token -> (client id, scopes); subs maps token -> {coursework id: state}."""
+    from app import classroom as CR
+    calls = []
+
+    def get(url, token=None, params=None):
+        calls.append(url)
+        if url == CR.TOKENINFO:
+            tok = params["access_token"]
+            if tok not in people:
+                raise CR.ClassroomError(401, "expired")
+            aud, scopes = people[tok]
+            return {"aud": aud, "scope": " ".join(scopes)}
+        if url == f"{CR.API}/courses":
+            return {"courses": courses}
+        cid = url.split("/courses/")[1].split("/")[0]
+        if url.endswith("/studentSubmissions"):
+            return {"studentSubmissions": [{"courseWorkId": k, "state": v} for k, v in subs.get(token, {}).items()]}
+        return {"courseWork": work.get(cid, [])}
+    monkeypatch.setattr(CR, "_get", get)
+    return calls
+
+
+def test_classroom_token_check_and_due_dates(c, team, monkeypatch):
+    from app import classroom as CR
+    from app.config import get_settings
+    mo = team["Mo"]
+    _fake_classroom(monkeypatch, {"ok": ("gid.apps", CR.SCOPES), "other": ("someone-else", CR.SCOPES),
+                                  "narrow": ("gid.apps", CR.SCOPES[:1])}, [], {}, {})
+    assert c.get("/api/classroom", headers=H(mo["token"])).json()["available"] is False
+    r = c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "ok"})
+    assert r.status_code == 400  # GOOGLE_CLIENT_ID isn't set
+    monkeypatch.setattr(get_settings(), "google_client_id", "gid.apps")
+    assert c.get("/api/classroom", headers=H(mo["token"])).json()["available"] is True
+    assert c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "other"}).status_code == 401
+    r = c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "narrow"})
+    assert r.status_code == 403 and "allow both" in r.json()["detail"]
+    assert c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "gone"}).status_code == 401
+    r = c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "ok"})
+    assert r.status_code == 200 and r.json()["courses"] == []
+    assert c.post("/api/classroom/sync", json={"access_token": "ok"}).status_code == 401  # needs Khotta sign-in too
+
+    assert CR.due_of({"dueDate": {"year": 2027, "month": 1, "day": 5}, "dueTime": {"hours": 21}}) == datetime(2027, 1, 5, 21, 0)
+    assert CR.due_of({"dueDate": {"year": 2027, "month": 1, "day": 5}}) == datetime(2027, 1, 5, 23, 59)
+    assert CR.due_of({"dueTime": {"hours": 9}}) is None
+
+
+def test_classroom_import_shared_and_done(c, team, monkeypatch):
+    from app import classroom as CR
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "google_client_id", "gid.apps")
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Embedded", "member_ids": [no["id"]]}).json()["id"]
+
+    def day(n, **t):
+        d = (utcnow() + timedelta(days=n)).date()
+        return {"dueDate": {"year": d.year, "month": d.month, "day": d.day}, **({"dueTime": t} if t else {})}
+    soon = (utcnow() + timedelta(days=3)).date()
+    courses = [{"id": "c1", "name": "Embedded Systems", "section": "CSE 312"}, {"id": "c2", "name": "Arabic"}]
+    work = {"c1": [
+        {"id": "w1", "title": "Lab 4: timers", "state": "PUBLISHED", "alternateLink": "https://classroom.google.com/c/x/a/w1",
+         **day(3, hours=21, minutes=30)},
+        {"id": "w2", "title": "Report", "state": "PUBLISHED", **day(5)},
+        {"id": "w3", "title": "Draft quiz", "state": "DRAFT", **day(4)},
+        {"id": "w4", "title": "Read chapter 3", "state": "PUBLISHED"},
+        {"id": "w5", "title": "Old lab", "state": "PUBLISHED", **day(-30)},
+        {"id": "w6", "title": "Lab 3", "state": "PUBLISHED", **day(1)},
+    ], "c2": [{"id": "a1", "title": "Essay", "state": "PUBLISHED", **day(2)}]}
+    subs = {"mo": {"w6": "TURNED_IN"}, "nour": {}, "yassin": {}}
+    people = {k: ("gid.apps", CR.SCOPES) for k in subs}
+    _fake_classroom(monkeypatch, people, courses, work, subs)
+    sync = lambda who, tok: c.post("/api/classroom/sync", headers=H(who["token"]), json={"access_token": tok}).json()
+    tasks = lambda: {t["title"]: t for t in c.get(f"/api/projects/{pid}", headers=H(mo["token"])).json()["tasks"]}
+
+    # First sync: nothing linked yet, so the courses come back for the picker and nothing is imported.
+    r = sync(mo, "mo")
+    assert r["added"] == 0 and [x["decided"] for x in r["courses"]] == [False, False]
+    c.put("/api/classroom/links", headers=H(mo["token"]), json={"links": [
+        {"course_id": "c1", "course_name": "Embedded Systems", "project_id": pid},
+        {"course_id": "c2", "course_name": "Arabic", "project_id": None}]})
+    r = sync(mo, "mo")
+    assert r["added"] == 3 and r["done"] == 1
+    assert [(x["project_id"], x["skipped"]) for x in r["courses"]] == [(pid, False), (None, True)]
+    ts = tasks()
+    assert set(ts) == {"Lab 4: timers", "Report", "Lab 3"}  # no drafts, no undated work, nothing long past, nothing skipped
+    lab = ts["Lab 4: timers"]
+    assert lab["source"] == "classroom" and lab["external_url"].endswith("/w1") and lab["assignee_ids"] == [mo["id"]]
+    assert lab["due_at"] == f"{soon.isoformat()}T21:30:00Z" and ts["Report"]["due_at"].endswith("T23:59:00Z")
+    assert ts["Lab 3"]["status"] == "done"  # already turned in
+    assert sync(mo, "mo")["added"] == 0 and len(tasks()) == 3  # no duplicates
+
+    # Nour has the same class: Mo's project is suggested, and she joins the same tasks.
+    r = sync(no, "nour")
+    assert r["courses"][0]["suggested_project_id"] == pid and r["added"] == 0
+    c.put("/api/classroom/links", headers=H(no["token"]), json={"links": [{"course_id": "c1", "project_id": pid}]})
+    r = sync(no, "nour")
+    assert r["added"] == 0 and r["updated"] == 3
+    ts = tasks()
+    assert len(ts) == 3 and all(set(t["assignee_ids"]) == {mo["id"], no["id"]} for t in ts.values())
+    assert ts["Lab 3"]["status"] != "done" and ts["Lab 3"]["done_ids"] == [mo["id"]]  # Mo's part stays done, Nour's is open
+
+    # The teacher moves the deadline and Mo turns the lab in: only his part is done.
+    work["c1"][0].update(title="Lab 4: timers and PWM", **day(6, hours=10))
+    subs["mo"]["w1"] = "TURNED_IN"
+    r = sync(mo, "mo")
+    assert r["updated"] == 1 and r["done"] == 1
+    lab = tasks()["Lab 4: timers and PWM"]
+    assert lab["due_at"].endswith("T10:00:00Z") and lab["done_ids"] == [mo["id"]] and lab["status"] != "done"
+    subs["nour"]["w1"] = "RETURNED"
+    sync(no, "nour")
+    assert tasks()["Lab 4: timers and PWM"]["status"] == "done"
+    assert sync(no, "nour")["done"] == 0  # done stays done, nothing counted twice
+
+    # Yassin isn't in Embedded: he can't link a class into it, but can make a new project for a class.
+    r = c.put("/api/classroom/links", headers=H(ya["token"]), json={"links": [{"course_id": "c1", "project_id": pid}]})
+    assert r.status_code == 403
+    assert sync(ya, "yassin")["courses"][0]["suggested_project_id"] is None
+    c.put("/api/classroom/links", headers=H(ya["token"]), json={"links": [
+        {"course_id": "c2", "course_name": "Arabic", "new_project": True}]})
+    r = sync(ya, "yassin")
+    arabic = r["courses"][1]["project_id"]
+    assert r["added"] == 1 and arabic and arabic != pid
+    detail = c.get(f"/api/projects/{arabic}", headers=H(ya["token"])).json()
+    assert detail["project"]["name"] == "Arabic" and [t["title"] for t in detail["tasks"]] == ["Essay"]
+    st = c.get("/api/classroom", headers=H(ya["token"])).json()
+    assert st["linked"] == 1 and st["tasks"] == 1 and st["last_sync"]

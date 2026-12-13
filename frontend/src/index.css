@@ -754,6 +754,8 @@ body { background: linear-gradient(180deg, var(--wash) 0, var(--bg) 320px) no-re
 .sv-proj .pdot, .pdot { width: 18px; height: 18px; border-radius: 50%; background: var(--sky); color: var(--link); font-size: 9px; font-weight: 500; display: flex; align-items: center; justify-content: center; flex: none; }
 .sv-title { margin-top: 4px; font-size: 24px; line-height: 30px; font-weight: 600; }
 .sv-notes { margin-top: 10px; font-size: 14px; line-height: 20px; color: var(--label); white-space: pre-line; }
+.sv-source { margin-top: 8px; }
+.sv-source a { color: var(--link); }
 .sv-progress { margin-top: 12px; padding: 14px 16px; }
 .sv-parts { display: flex; gap: 8px; margin-top: 2px; }
 .sv-part { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }

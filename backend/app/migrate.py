@@ -37,6 +37,9 @@ COLUMNS = [
     ("group_messages", "reply_to_id", "INTEGER"),
     ("group_messages", "transcript", "TEXT"),
     ("group_messages", "deleted", "BOOLEAN DEFAULT FALSE"),
+    ("tasks", "source", "VARCHAR(20)"),
+    ("tasks", "external_id", "VARCHAR(64)"),
+    ("tasks", "external_url", "VARCHAR(500)"),
 ]
 
 

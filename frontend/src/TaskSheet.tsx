@@ -140,6 +140,9 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
           <h1 className="sv-title" dir="auto">{task.title}</h1>
           <p className="s" style={{ marginTop: 2 }}>{summary}</p>
           {task.description && <p className="sv-notes" dir="auto">{task.description}</p>}
+          {task.source === 'classroom' && (
+            <p className="s sv-source">From Google Classroom{task.external_url && <>{' · '}<a href={task.external_url} target="_blank" rel="noopener noreferrer">Open in Classroom</a></>}</p>
+          )}
 
           <div className="seg tall" role="radiogroup" aria-label="Stage" style={{ marginTop: 14 }}>
             {(['todo', 'in_progress', 'review', 'done'] as Status[]).map((s) => (
