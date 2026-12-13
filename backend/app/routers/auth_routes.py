@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import social
+from .. import social, whatsnew
 from ..auth import current_user, hash_password, make_token, verify_password
 from ..config import get_settings
 from ..db import get_db
@@ -40,6 +40,7 @@ class SettingsIn(BaseModel):
     remind_every: int | None = None
     quiet_start: int | None = Field(default=None, ge=0, le=23)
     quiet_end: int | None = Field(default=None, ge=0, le=23)
+    whats_new_seen: str | None = Field(default=None, max_length=20)
 
 
 def me_out(u: User) -> dict:
@@ -49,7 +50,8 @@ def me_out(u: User) -> dict:
             "remind_every": u.remind_every if u.remind_every is not None else 4,
             "quiet_start": u.quiet_start if u.quiet_start is not None else 23,
             "quiet_end": u.quiet_end if u.quiet_end is not None else 9,
-            "has_password": bool(u.password_hash), "google": bool(u.google_sub), "apple": bool(u.apple_sub)}
+            "has_password": bool(u.password_hash), "google": bool(u.google_sub), "apple": bool(u.apple_sub),
+            "whats_new_seen": u.whats_new_seen, "whats_new_unseen": whatsnew.unseen(u.whats_new_seen)}
 
 
 def _workspace_for(db: Session, code: str) -> tuple[Workspace, str]:
@@ -75,7 +77,7 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
 
     ws, role = _workspace_for(db, body.invite_code)
     u = User(name=body.name.strip(), email=email, password_hash=hash_password(body.password),
-             timezone=get_settings().default_timezone)
+             timezone=get_settings().default_timezone, whats_new_seen=whatsnew.LATEST)
     db.add(u)
     db.flush()
     db.add(WorkspaceMember(workspace_id=ws.id, user_id=u.id, role=role))
@@ -126,7 +128,8 @@ def social_sign_in(body: SocialIn, db: Session = Depends(get_db)):
             raise HTTPException(409, "New here? Enter your team's invite code to join")
         ws, role = _workspace_for(db, body.invite_code)
         name = (claims["name"] or (body.name or "").strip() or claims["email"].split("@")[0])[:80]
-        u = User(name=name, email=claims["email"], password_hash="", timezone=get_settings().default_timezone)
+        u = User(name=name, email=claims["email"], password_hash="", timezone=get_settings().default_timezone,
+                 whats_new_seen=whatsnew.LATEST)
         setattr(u, col.key, claims["sub"])
         db.add(u)
         db.flush()
@@ -172,6 +175,10 @@ def update_me(body: SettingsIn, user: User = Depends(current_user), db: Session 
         user.quiet_start = body.quiet_start
     if body.quiet_end is not None:
         user.quiet_end = body.quiet_end
+    if body.whats_new_seen is not None:
+        if not whatsnew.valid(body.whats_new_seen):
+            raise HTTPException(400, "Unknown What's new release")
+        user.whats_new_seen = max(body.whats_new_seen, user.whats_new_seen or "")
     db.merge(user)
     db.commit()
     return me_out(user)

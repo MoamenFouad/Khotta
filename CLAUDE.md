@@ -75,6 +75,7 @@ backend/app/
   social.py        Sign in with Google and Apple: verifies the provider's ID token
   classroom.py     Google Classroom deadlines: checks the Google token, imports coursework as tasks
   nudges.py        nudge a teammate about a task, once a day per task and person
+  whatsnew.py      LATEST: the newest What's new release id; which release each person has seen
   migrate.py       forward-only column migrations and backfills
   routers/         auth_routes, projects, team, photos, chats, study, classroom, assistant, notifications, mcp (AI connector)
 backend/tests/test_app.py   all backend tests (pytest)
@@ -89,6 +90,7 @@ frontend/src/
   realtime.ts      the app's WebSocket: reconnects with backoff, onLive() listeners, sendTyping()
   social.ts        loads Google's and Apple's sign-in scripts and buttons, returns the ID token; classroomToken() for Classroom
   Classroom.tsx    Settings section for Google Classroom and the class to project picker
+  whatsNew.ts      What's new releases (words, dates, where each feature lives); WhatsNew.tsx draws the slides and the page
   theme.ts         Appearance choice (System, Light, Dark)
   covers.ts        default project covers (SVG, seeded by project id)
 ```
@@ -217,6 +219,15 @@ frontend/src/
   the Google app is in Testing, only listed test users can connect, and a university Google Workspace
   admin may have to trust the client id. `GET /api/classroom` is the status (linked classes, task count,
   last sync).
+- **What's new.** Each release is an entry at the top of `RELEASES` in `frontend/src/whatsNew.ts` (id is
+  the date, YYYY-MM-DD): up to six highlights with a picture (`Picture` in `WhatsNew.tsx`) and a few more for
+  the list. `backend/app/whatsnew.py` has `LATEST`, which must equal the newest id (a test checks).
+  `User.whats_new_seen` holds the newest release a person has seen; `/api/auth/me` returns it and
+  `whats_new_unseen`. People who sign up start on `LATEST`, so only people from before a release see it.
+  When `whats_new_unseen` is true the app shows the highlights once, full screen (swipe or Next, Try it opens
+  the feature, Skip); closing them sends `PATCH /api/auth/me {whats_new_seen}`, which only moves forward.
+  Settings → What's new (`/whats-new`) shows the whole list any time. To ship the next one: add a release
+  at the top, bump `LATEST`, keep the copy short and true to the code.
 - **Nudge.** Anyone in the project can nudge someone on a task who hasn't finished their part
   (`POST /api/tasks/{id}/nudge {user_id}`, `nudges.py`): from the task sheet's progress card or the
   Today countdown card. One nudge per task and person a day, whoever sends it (429 after that;
