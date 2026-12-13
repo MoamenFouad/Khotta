@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     invite_code: str = "khotta"
     # Sign in with Google (an OAuth web client id) and Apple (a Services ID). Empty hides the button.
     google_client_id: str = ""
+    # The same Google web client's secret. Set it to let Google Classroom sync by itself every few hours.
+    google_client_secret: str = ""
     apple_client_id: str = ""
 
     # AI (any OpenAI-compatible provider; defaults to Groq free tier)

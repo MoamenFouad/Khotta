@@ -1725,7 +1725,7 @@ def _fake_classroom(monkeypatch, people, courses, work, subs):
         if url == CR.TOKENINFO:
             tok = params["access_token"]
             if tok not in people:
-                raise CR.ClassroomError(401, "expired")
+                raise CR.ClassroomError(400, "expired")
             aud, scopes = people[tok]
             return {"aud": aud, "scope": " ".join(scopes)}
         if url == f"{CR.API}/courses":
@@ -1750,10 +1750,11 @@ def test_classroom_token_check_and_due_dates(c, team, monkeypatch):
     assert r.status_code == 400  # GOOGLE_CLIENT_ID isn't set
     monkeypatch.setattr(get_settings(), "google_client_id", "gid.apps")
     assert c.get("/api/classroom", headers=H(mo["token"])).json()["available"] is True
-    assert c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "other"}).status_code == 401
+    # Google's refusals are 400, never 401, so they don't sign the person out of Khotta.
+    assert c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "other"}).status_code == 400
     r = c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "narrow"})
     assert r.status_code == 403 and "allow both" in r.json()["detail"]
-    assert c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "gone"}).status_code == 401
+    assert c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "gone"}).status_code == 400
     r = c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "ok"})
     assert r.status_code == 200 and r.json()["courses"] == []
     # Google may report the coursework permission under its older name.
@@ -1799,24 +1800,26 @@ def test_classroom_import_shared_and_done(c, team, monkeypatch):
         {"course_id": "c1", "course_name": "Embedded Systems", "project_id": pid},
         {"course_id": "c2", "course_name": "Arabic", "project_id": None}]})
     r = sync(mo, "mo")
-    assert r["added"] == 3 and r["done"] == 1
+    assert r["added"] == 5 and r["done"] == 1 and len(r["new_tasks"]) == 5
     assert [(x["project_id"], x["skipped"]) for x in r["courses"]] == [(pid, False), (None, True)]
     ts = tasks()
-    assert set(ts) == {"Lab 4: timers", "Report", "Lab 3"}  # no drafts, no undated work, nothing long past, nothing skipped
+    # Everything published comes in: overdue, already turned in, no due date. Not drafts, not skipped classes.
+    assert set(ts) == {"Lab 4: timers", "Report", "Lab 3", "Read chapter 3", "Old lab"}
+    assert ts["Read chapter 3"]["due_at"] is None and ts["Old lab"]["status"] != "done"
     lab = ts["Lab 4: timers"]
     assert lab["source"] == "classroom" and lab["external_url"].endswith("/w1") and lab["assignee_ids"] == [mo["id"]]
     assert lab["due_at"] == f"{soon.isoformat()}T21:30:00Z" and ts["Report"]["due_at"].endswith("T23:59:00Z")
     assert ts["Lab 3"]["status"] == "done"  # already turned in
-    assert sync(mo, "mo")["added"] == 0 and len(tasks()) == 3  # no duplicates
+    assert sync(mo, "mo")["added"] == 0 and len(tasks()) == 5  # no duplicates
 
     # Nour has the same class: Mo's project is suggested, and she joins the same tasks.
     r = sync(no, "nour")
     assert r["courses"][0]["suggested_project_id"] == pid and r["added"] == 0
     c.put("/api/classroom/links", headers=H(no["token"]), json={"links": [{"course_id": "c1", "project_id": pid}]})
     r = sync(no, "nour")
-    assert r["added"] == 0 and r["updated"] == 3
+    assert r["added"] == 0 and r["updated"] == 5
     ts = tasks()
-    assert len(ts) == 3 and all(set(t["assignee_ids"]) == {mo["id"], no["id"]} for t in ts.values())
+    assert len(ts) == 5 and all(set(t["assignee_ids"]) == {mo["id"], no["id"]} for t in ts.values())
     assert ts["Lab 3"]["status"] != "done" and ts["Lab 3"]["done_ids"] == [mo["id"]]  # Mo's part stays done, Nour's is open
 
     # The teacher moves the deadline and Mo turns the lab in: only his part is done.
@@ -1826,6 +1829,10 @@ def test_classroom_import_shared_and_done(c, team, monkeypatch):
     assert r["updated"] == 1 and r["done"] == 1
     lab = tasks()["Lab 4: timers and PWM"]
     assert lab["due_at"].endswith("T10:00:00Z") and lab["done_ids"] == [mo["id"]] and lab["status"] != "done"
+    subs["mo"]["w1"] = "RECLAIMED_BY_STUDENT"  # Mo unsubmits: his part opens again
+    assert sync(mo, "mo")["updated"] == 1 and tasks()["Lab 4: timers and PWM"]["done_ids"] == []
+    subs["mo"]["w1"] = "TURNED_IN"
+    sync(mo, "mo")
     subs["nour"]["w1"] = "RETURNED"
     sync(no, "nour")
     assert tasks()["Lab 4: timers and PWM"]["status"] == "done"
@@ -1916,3 +1923,81 @@ def test_tab_bar_lens_magnifies_the_tabs():
     assert re.search(r"^\.tabbar \.lens \{[^}]*overflow: hidden", css, re.M)
     assert "-webkit-mask-composite: xor" in css  # the rainbow rim in Safari
     assert "—" not in app and "—" not in css
+
+
+def test_classroom_automatic_sync(c, team, monkeypatch):
+    from app import classroom as CR
+    from app.config import get_settings
+    from app.db import SessionLocal
+    from app.models import ClassroomAuth
+    from app.scheduler import run_tick
+    s = get_settings()
+    monkeypatch.setattr(s, "google_client_id", "gid.apps")
+    ya = team["Yassin"]
+    pid = c.post("/api/projects", headers=H(ya["token"]), json={"name": "Signals"}).json()["id"]
+    work = {"s1": [{"id": "x1", "title": "Sheet 1", "state": "PUBLISHED"}]}
+    _fake_classroom(monkeypatch, {}, [{"id": "s1", "name": "Signals"}], work, {"live-access": {}})
+    posted = []
+    google = {"refresh_ok": True}
+
+    def post(url, data):
+        posted.append((url, dict(data)))
+        if url == CR.REVOKE_URL:
+            return 200, {}
+        if data["grant_type"] == "authorization_code":
+            if data["redirect_uri"] == "postmessage":
+                return 400, {"error": "redirect_uri_mismatch"}  # falls back to the page's origin
+            return 200, {"access_token": "live-access", "refresh_token": "refresh-123", "scope": " ".join(CR.SCOPES)}
+        if data["refresh_token"] != "refresh-123" or not google["refresh_ok"]:
+            return 400, {"error": "invalid_grant"}
+        return 200, {"access_token": "live-access"}
+    monkeypatch.setattr(CR, "_post", post)
+    hdr = {**H(ya["token"]), "X-Requested-With": "XmlHttpRequest", "Origin": "https://khotta.example"}
+
+    # Without the client secret, automatic sync is off.
+    assert c.get("/api/classroom", headers=H(ya["token"])).json()["auto_available"] is False
+    assert c.post("/api/classroom/connect", headers=hdr, json={"code": "abc"}).status_code == 400
+    monkeypatch.setattr(s, "google_client_secret", "shh")
+    assert c.post("/api/classroom/connect", headers=H(ya["token"]), json={"code": "abc"}).status_code == 400  # no CSRF header
+
+    c.put("/api/classroom/links", headers=H(ya["token"]), json={"links": [{"course_id": "s1", "project_id": pid}]})
+    r = c.post("/api/classroom/connect", headers=hdr, json={"code": "abc"})
+    assert r.status_code == 200 and r.json()["auto"] is True and r.json()["added"] == 1
+    assert posted[1][1]["redirect_uri"] == "https://khotta.example"
+    st = c.get("/api/classroom", headers=H(ya["token"])).json()
+    assert st["auto"] is True and st["last_sync"]
+    with SessionLocal() as db:
+        enc = db.get(ClassroomAuth, ya["id"]).refresh_enc
+        assert "refresh-123" not in enc  # stored encrypted
+
+    # Sync Now without a token uses the saved connection.
+    work["s1"].append({"id": "x2", "title": "Sheet 2", "state": "PUBLISHED"})
+    assert c.post("/api/classroom/sync", headers=H(ya["token"]), json={}).json()["added"] == 1
+
+    # The cron syncs people whose last sync is old, and tells them about new deadlines.
+    work["s1"].append({"id": "x3", "title": "Sheet 3", "state": "PUBLISHED"})
+    with SessionLocal() as db:
+        assert run_tick(db)["classroom"] == 0  # synced just now
+        db.get(ClassroomAuth, ya["id"]).last_sync = utcnow() - timedelta(hours=4)
+        db.commit()
+        assert run_tick(db)["classroom"] == 1
+    inbox = c.get("/api/notifications", headers=H(ya["token"])).json()["items"]
+    assert inbox[0]["title"] == "New deadline from Classroom" and "Sheet 3" in inbox[0]["body"]
+
+    # When Google stops accepting the token, the connection is dropped and the person is told.
+    google["refresh_ok"] = False
+    with SessionLocal() as db:
+        db.get(ClassroomAuth, ya["id"]).last_sync = utcnow() - timedelta(hours=4)
+        db.commit()
+        run_tick(db)
+        assert db.get(ClassroomAuth, ya["id"]) is None
+    inbox = c.get("/api/notifications", headers=H(ya["token"])).json()["items"]
+    assert inbox[0]["title"] == "Reconnect Google Classroom"
+    assert c.get("/api/classroom", headers=H(ya["token"])).json()["auto"] is False
+
+    # Disconnect revokes the token at Google.
+    google["refresh_ok"] = True
+    c.post("/api/classroom/connect", headers=hdr, json={"code": "abc"})
+    r = c.delete("/api/classroom/connect", headers=H(ya["token"]))
+    assert r.json()["auto"] is False and posted[-1] == (CR.REVOKE_URL, {"token": "refresh-123"})
+    assert c.post("/api/classroom/sync", headers=H(ya["token"]), json={}).status_code == 400

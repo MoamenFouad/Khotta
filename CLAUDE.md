@@ -47,7 +47,7 @@ tasks, sets owners, deadlines and dependencies, and reminds everyone with push n
 
 Environment variable names are in `backend/app/config.py` (for example `DATABASE_URL`, `AI_API_KEY`,
 `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `INVITE_CODE`,
-`JWT_SECRET`, `CRON_SECRET`, `ROASTS_ENABLED`, `DEFAULT_TIMEZONE`, `GOOGLE_CLIENT_ID`, `APPLE_CLIENT_ID`).
+`JWT_SECRET`, `CRON_SECRET`, `ROASTS_ENABLED`, `DEFAULT_TIMEZONE`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APPLE_CLIENT_ID`).
 
 ## Code map
 
@@ -56,7 +56,7 @@ backend/app/
   models.py        tables: workspace, user, project, member, task, task_assignees, dependency,
                    checklist, comment, chat, attachment, pending action, notification, reminder log, photo,
                    group message, group read, chat media and group reaction (project group chats), nudge,
-                   material and material chunk (course slides for Study), classroom link (Google Classroom class to project)
+                   material and material chunk (course slides for Study), classroom link (Google Classroom class to project), classroom auth (encrypted refresh token)
   services.py      business rules: permissions, tasks, assignees, activity log, notifications
   ai.py            assistant: context, tools (TOOLS), approval flow, plan check, reply tidying
   architect.py     "plan a project from an idea": design call, then deterministic scheduling
@@ -88,7 +88,7 @@ frontend/src/
   api.ts           API types and fetch helper; Rich.tsx renders assistant replies
   useRecorder.ts   mic recording with live transcript snapshots; push.ts for notifications
   realtime.ts      the app's WebSocket: reconnects with backoff, onLive() listeners, sendTyping()
-  social.ts        loads Google's and Apple's sign-in scripts and buttons, returns the ID token; classroomToken() for Classroom
+  social.ts        loads Google's and Apple's sign-in scripts and buttons, returns the ID token; classroomToken() and classroomCode() for Classroom
   Classroom.tsx    Settings section for Google Classroom and the class to project picker
   whatsNew.ts      What's new releases (words, dates, where each feature lives); WhatsNew.tsx draws the slides and the page
   theme.ts         Appearance choice (System, Light, Dark)
@@ -206,32 +206,29 @@ frontend/src/
   Developer Program membership, a Services ID with the domain and `https://khotta.onrender.com/login`
   as return URL. Neither has been tried on a real iPhone Home Screen app yet.
 - **Google Classroom deadlines.** Settings shows a Google Classroom section when `GOOGLE_CLIENT_ID`
-  is set (`Classroom.tsx`). Sync asks Google, from the tap, for a one-hour access token with two
-  read-only scopes (`classroom.courses.readonly`, `classroom.coursework.me.readonly`; Google Identity
-  Services token client in `social.ts`) and sends it to `POST /api/classroom/sync`. Google's consent
-  screen settings show the coursework scope under its older name `classroom.student-submissions.me.readonly`,
-  so both names are accepted (`classroom.ALIASES`). `classroom.py` checks
-  with Google's tokeninfo that it was issued for our client id with both scopes, uses it for this sync
-  only and never stores it (no refresh tokens, so no background sync yet). Each person links each class
-  to a project or skips it (`PUT /api/classroom/links`, `classroom_links` table, `new_project` makes a
-  project named after the class); a project a teammate already linked the class to is suggested.
-  Published coursework with a due date (UTC in Classroom; no time means 23:59) becomes a task with
-  `source` "classroom", `external_id` (the coursework id) and `external_url`; nothing more than 7 days
-  past is imported. The same coursework in the same project is one task: a second student syncing it is
-  added as an assignee. Every sync updates the title and due date from Classroom, and TURNED_IN or
-  RETURNED marks only that person's part done. Work deleted in Classroom leaves the task alone. While
-  the Google app is in Testing, only listed test users can connect, and a university Google Workspace
-  admin may have to trust the client id. `GET /api/classroom` is the status (linked classes, task count,
-  last sync).
-- **What's new.** Each release is an entry at the top of `RELEASES` in `frontend/src/whatsNew.ts` (id is
-  the date, YYYY-MM-DD): up to six highlights with a picture (`Picture` in `WhatsNew.tsx`) and a few more for
-  the list. `backend/app/whatsnew.py` has `LATEST`, which must equal the newest id (a test checks).
-  `User.whats_new_seen` holds the newest release a person has seen; `/api/auth/me` returns it and
-  `whats_new_unseen`. People who sign up start on `LATEST`, so only people from before a release see it.
-  When `whats_new_unseen` is true the app shows the highlights once, full screen (swipe or Next, Try it opens
-  the feature, Skip); closing them sends `PATCH /api/auth/me {whats_new_seen}`, which only moves forward.
-  Settings → What's new (`/whats-new`) shows the whole list any time. To ship the next one: add a release
-  at the top, bump `LATEST`, keep the copy short and true to the code.
+  is set (`Classroom.tsx`). Two read-only scopes: `classroom.courses.readonly` and
+  `classroom.coursework.me.readonly` (Google's consent screen settings show the latter under its older
+  name `classroom.student-submissions.me.readonly`, so both are accepted, `classroom.ALIASES`).
+  **Automatic sync** (when `GOOGLE_CLIENT_SECRET` is also set): Connect opens Google's code client
+  popup (`classroomCode` in `social.ts`), `POST /api/classroom/connect` (needs the
+  `X-Requested-With: XmlHttpRequest` header) swaps the code for tokens (redirect `postmessage`, then
+  the page origin), stores the refresh token encrypted with a Fernet key derived from `JWT_SECRET` in
+  `classroom_auth`, and syncs. The cron tick (`classroom.auto_sync` in `run_tick`) syncs each connected
+  person every 3 hours, up to 10 people per tick, and sends "New deadline from Classroom" for new open
+  work; if Google refuses the refresh token the connection is dropped and the person gets
+  "Reconnect Google Classroom". Sync Now posts `/api/classroom/sync` with no token; Stop Automatic Sync
+  is `DELETE /api/classroom/connect` (revokes at Google). While the Google app is in Testing, Google
+  expires these tokens after 7 days, so the app should be published. **Without the secret**, Sync asks
+  for a one-hour access token (`classroomToken`), sends it to `POST /api/classroom/sync`, which checks it
+  with tokeninfo and never stores it. Classroom errors are never 401 (the app signs out on 401).
+  Each person links each class to a project or skips it (`PUT /api/classroom/links`, `classroom_links`,
+  `new_project` makes a project named after the class); a project a teammate linked the class to is
+  suggested. Every published coursework item becomes a task (overdue, turned in and undated ones too)
+  with `source` "classroom", `external_id` and `external_url`; Classroom due dates are UTC, no time means
+  23:59. The same coursework in the same project is one task: another student syncing it joins as an
+  assignee. Each sync updates title and due date; TURNED_IN or RETURNED marks only that person's part
+  done and RECLAIMED_BY_STUDENT reopens it. Work deleted in Classroom leaves the task alone. A
+  university Google Workspace admin may have to trust the client id. `GET /api/classroom` is the status.
 - **Nudge.** Anyone in the project can nudge someone on a task who hasn't finished their part
   (`POST /api/tasks/{id}/nudge {user_id}`, `nudges.py`): from the task sheet's progress card or the
   Today countdown card. One nudge per task and person a day, whoever sends it (429 after that;

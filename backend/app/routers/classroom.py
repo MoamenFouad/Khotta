@@ -1,6 +1,6 @@
 """Google Classroom: link your classes to projects and pull their deadlines in as tasks."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -13,7 +13,11 @@ router = APIRouter(prefix="/api/classroom", tags=["classroom"])
 
 
 class SyncIn(BaseModel):
-    access_token: str = Field(min_length=1, max_length=4096)
+    access_token: str | None = Field(default=None, max_length=4096)  # none: use the saved connection
+
+
+class ConnectIn(BaseModel):
+    code: str = Field(min_length=1, max_length=2048)
 
 
 class LinkIn(BaseModel):
@@ -34,10 +38,32 @@ def status(user: User = Depends(current_user), db: Session = Depends(get_db)):
 
 @router.post("/sync")
 def sync(body: SyncIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """Uses the Google token for this one sync and never stores it."""
-    out = CR.sync(db, user, body.access_token)
+    """With a Google token: uses it for this one sync and never stores it. Without: uses the saved connection."""
+    try:
+        out = CR.sync(db, user, body.access_token) if body.access_token else CR.sync_saved(db, user)
+    except CR.Disconnected:
+        db.commit()  # the dead connection is gone
+        raise
     db.commit()
     return out
+
+
+@router.post("/connect")
+def connect(body: ConnectIn, user: User = Depends(current_user), db: Session = Depends(get_db),
+            origin: str | None = Header(default=None), x_requested_with: str | None = Header(default=None)):
+    """Automatic sync: swaps Google's one-time code for a refresh token (stored encrypted) and syncs."""
+    if x_requested_with != "XmlHttpRequest":  # Google's recommended check for popup codes
+        raise HTTPException(400, "Bad request")
+    out = CR.connect(db, user, body.code, origin or "")
+    db.commit()
+    return out
+
+
+@router.delete("/connect")
+def disconnect(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    CR.disconnect(db, user)
+    db.commit()
+    return CR.status(db, user)
 
 
 @router.put("/links")
