@@ -86,7 +86,7 @@ export interface Task {
   external_url?: string | null     // the assignment in Classroom
 }
 
-export interface ClassroomStatus { available: boolean; scopes: string[]; linked: number; skipped: number; tasks: number; last_sync: string | null }
+export interface ClassroomStatus { available: boolean; scopes: string[]; aliases: Record<string, string>; linked: number; skipped: number; tasks: number; last_sync: string | null }
 export interface ClassroomCourse { id: string; name: string; section: string; project_id: number | null; skipped: boolean; decided: boolean; suggested_project_id: number | null }
 export interface ClassroomSync { added: number; updated: number; done: number; courses: ClassroomCourse[] }
 

@@ -1743,7 +1743,8 @@ def test_classroom_token_check_and_due_dates(c, team, monkeypatch):
     from app.config import get_settings
     mo = team["Mo"]
     _fake_classroom(monkeypatch, {"ok": ("gid.apps", CR.SCOPES), "other": ("someone-else", CR.SCOPES),
-                                  "narrow": ("gid.apps", CR.SCOPES[:1])}, [], {}, {})
+                                  "narrow": ("gid.apps", CR.SCOPES[:1]),
+                                  "alias": ("gid.apps", (CR.SCOPES[0], CR.ALIASES[CR.SCOPES[1]]))}, [], {}, {})
     assert c.get("/api/classroom", headers=H(mo["token"])).json()["available"] is False
     r = c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "ok"})
     assert r.status_code == 400  # GOOGLE_CLIENT_ID isn't set
@@ -1755,6 +1756,8 @@ def test_classroom_token_check_and_due_dates(c, team, monkeypatch):
     assert c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "gone"}).status_code == 401
     r = c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "ok"})
     assert r.status_code == 200 and r.json()["courses"] == []
+    # Google may report the coursework permission under its older name.
+    assert c.post("/api/classroom/sync", headers=H(mo["token"]), json={"access_token": "alias"}).status_code == 200
     assert c.post("/api/classroom/sync", json={"access_token": "ok"}).status_code == 401  # needs Khotta sign-in too
 
     assert CR.due_of({"dueDate": {"year": 2027, "month": 1, "day": 5}, "dueTime": {"hours": 21}}) == datetime(2027, 1, 5, 21, 0)

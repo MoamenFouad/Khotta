@@ -23,6 +23,9 @@ SCOPES = ("https://www.googleapis.com/auth/classroom.courses.readonly",
           "https://www.googleapis.com/auth/classroom.coursework.me.readonly")
 API = "https://classroom.googleapis.com/v1"
 TOKENINFO = "https://oauth2.googleapis.com/tokeninfo"
+# Google treats this older name as the same permission as classroom.coursework.me.readonly, and its
+# consent screen settings show the older one, so a token may come back with either.
+ALIASES = {SCOPES[1]: "https://www.googleapis.com/auth/classroom.student-submissions.me.readonly"}
 MAX_COURSES = 40
 PAST_DAYS = 7          # older deadlines than this aren't imported (but tasks already made still update)
 DONE_STATES = ("TURNED_IN", "RETURNED")
@@ -76,7 +79,7 @@ def check_token(token: str) -> dict:
     if client not in (info.get("aud"), info.get("azp")):
         raise ClassroomError(401, "That Google sign-in wasn't made for Khotta")
     granted = set((info.get("scope") or "").split())
-    if not all(s in granted for s in SCOPES):
+    if not all(s in granted or ALIASES.get(s) in granted for s in SCOPES):
         raise ClassroomError(403, "Khotta needs permission to see your classes and coursework. Tap Sync and allow both.")
     return info
 
@@ -134,7 +137,7 @@ def status(db: Session, user: User) -> dict:
     imported = db.scalar(select(func.count()).select_from(Task).where(
         Task.source == "classroom", S.assigned_to(user.id))) or 0
     synced = [link.synced_at for link in links if link.synced_at]
-    return {"available": bool(get_settings().google_client_id), "scopes": list(SCOPES),
+    return {"available": bool(get_settings().google_client_id), "scopes": list(SCOPES), "aliases": ALIASES,
             "linked": sum(1 for link in links if _usable(db, user, link)), "skipped": sum(1 for link in links if link.project_id is None),
             "tasks": imported, "last_sync": S.iso(max(synced)) if synced else None}
 

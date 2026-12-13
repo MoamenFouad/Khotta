@@ -202,7 +202,9 @@ frontend/src/
 - **Google Classroom deadlines.** Settings shows a Google Classroom section when `GOOGLE_CLIENT_ID`
   is set (`Classroom.tsx`). Sync asks Google, from the tap, for a one-hour access token with two
   read-only scopes (`classroom.courses.readonly`, `classroom.coursework.me.readonly`; Google Identity
-  Services token client in `social.ts`) and sends it to `POST /api/classroom/sync`. `classroom.py` checks
+  Services token client in `social.ts`) and sends it to `POST /api/classroom/sync`. Google's consent
+  screen settings show the coursework scope under its older name `classroom.student-submissions.me.readonly`,
+  so both names are accepted (`classroom.ALIASES`). `classroom.py` checks
   with Google's tokeninfo that it was issued for our client id with both scopes, uses it for this sync
   only and never stores it (no refresh tokens, so no background sync yet). Each person links each class
   to a project or skips it (`PUT /api/classroom/links`, `classroom_links` table, `new_project` makes a

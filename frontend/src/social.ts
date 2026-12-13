@@ -69,7 +69,7 @@ export async function mountApple(clientId: string, onToken: (r: SocialResult) =>
 }
 
 /** Asks Google for a one-hour, read-only Classroom token. Call it straight from a tap: it opens Google's popup. */
-export async function classroomToken(clientId: string, scopes: string[]): Promise<string> {
+export async function classroomToken(clientId: string, scopes: string[], aliases: Record<string, string> = {}): Promise<string> {
   await script('https://accounts.google.com/gsi/client')
   const o = window.google?.accounts.oauth2
   if (!o) throw new Error('Google didn’t load. Check your connection.')
@@ -79,7 +79,7 @@ export async function classroomToken(clientId: string, scopes: string[]): Promis
       callback: (r) => {
         if (r.error || !r.access_token) return fail(new Error(r.error === 'access_denied' ? 'Khotta needs permission to see your classes.' : 'Google didn’t finish. Try again.'))
         const granted = (r.scope || '').split(' ')
-        if (!scopes.every((x) => granted.includes(x))) return fail(new Error('Khotta needs both permissions: your classes and your coursework.'))
+        if (!scopes.every((x) => granted.includes(x) || granted.includes(aliases[x]))) return fail(new Error('Khotta needs both permissions: your classes and your coursework.'))
         ok(r.access_token)
       },
       error_callback: (e) => fail(new Error(e?.type === 'popup_closed' ? 'Google closed before you finished.' : 'Couldn’t open Google. Allow popups and try again.')),

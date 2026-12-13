@@ -35,7 +35,7 @@ export function ClassroomSection() {
     if (busy) return
     setBusy(true)
     try {
-      if (!tok.current) tok.current = await classroomToken(clientId!, st!.scopes)
+      if (!tok.current) tok.current = await classroomToken(clientId!, st!.scopes, st!.aliases)
       let r: ClassroomSync
       try {
         r = await api<ClassroomSync>('/api/classroom/sync', { body: { access_token: tok.current } })
