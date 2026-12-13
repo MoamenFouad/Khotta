@@ -1922,6 +1922,7 @@ def test_tab_bar_lens_magnifies_the_tabs():
     assert "transition: inherit" in view and "calc(400% + 8px)" in view
     assert re.search(r"^\.tabbar \.lens \{[^}]*overflow: hidden", css, re.M)
     assert "-webkit-mask-composite: xor" in css  # the rainbow rim in Safari
+    assert "\u2014" not in app and "\u2014" not in css
 
 
 def test_tab_bar_glass_glides_like_ios():
@@ -1946,10 +1947,6 @@ def test_tab_bar_glass_glides_like_ios():
     assert re.search(r"^\.tabbar\.pressing \{ transform: scale", glass, re.M)  # the bar swells a touch
     root = css[css.index(":root {"):css.index("}", css.index(":root {"))]
     assert "--lens-solid: #" in root
-    assert "\u2014" not in app and "\u2014" not in css
-
-
-    assert "\u2014" not in app and "\u2014" not in css
 
 
 def test_classroom_automatic_sync(c, team, monkeypatch):
