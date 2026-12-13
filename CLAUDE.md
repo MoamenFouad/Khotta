@@ -136,7 +136,12 @@ frontend/src/
   "On track, finishes Wed, 1 day early" card. Projects rows use `late_count` from the API.
   The task sheet opens as a view (title, one-line summary, stage switch, everyone's part,
   steps, comments, and Mark my part done / Close for everyone at the bottom); the ⋯ button opens
-  the edit form. Sheets use Cancel and Save text buttons. The board has no move buttons: change
+  the edit form. Sheets use Cancel and Save text buttons. Every sheet (`Sheet` in `components.tsx`)
+  closes like an iPhone sheet: drag it down and it follows the finger, the backdrop lightens
+  (`--shade`), and it closes past a third of its height (at most 200 px) or on a flick, otherwise it
+  springs back (`dragToClose`, touch only). The drag starts only when the content under the finger
+  is scrolled to the top, so long sheets still scroll; tapping the grabber, the backdrop or Escape
+  still close it. The board has no move buttons: change
   the stage in the task sheet. The timeline is a name column plus bars: navy for no slack,
   muted for the rest, tan for done, red for late. Team uses tonal navy for people in the chart.
   Notifications: New and Earlier, opening one marks only it read (`POST /api/notifications/{id}/read`),

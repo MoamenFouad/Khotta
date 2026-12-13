@@ -1995,3 +1995,24 @@ def test_classroom_automatic_sync(c, team, monkeypatch):
     r = c.delete("/api/classroom/connect", headers=H(ya["token"]))
     assert r.json()["auto"] is False and posted[-1] == (CR.REVOKE_URL, {"token": "refresh-123"})
     assert c.post("/api/classroom/sync", headers=H(ya["token"]), json={}).status_code == 400
+
+
+def test_sheets_drag_down_to_close():
+    """Every sheet closes like an iPhone sheet: drag it down past a threshold or flick it (13 Dec 2026)."""
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[2] / "frontend" / "src"
+    comp = (src / "components.tsx").read_text(encoding="utf-8")
+    sheet = comp[comp.index("export function Sheet("):comp.index("export function SheetNav")]
+    assert "dragToClose(sheet, sheet.parentElement" in sheet  # the shared Sheet, so every sheet gets it
+    assert "<section ref={sheetRef} className=\"sheet\"" in sheet
+    # touchmove must be non-passive, or the page can't stop the browser's own scrolling while dragging
+    assert "addEventListener('touchmove', onMove, { passive: false })" in sheet
+    assert "scroller.scrollTop <= 0" in sheet  # only from the top, so scrolling a long sheet still scrolls
+    assert "Math.min(sheet.offsetHeight / 3, 200)" in sheet and "speed > 0.5" in sheet  # far enough or a flick
+    assert "place(0, 320)" in sheet  # otherwise it springs back
+    css = (src / "index.css").read_text(encoding="utf-8")
+    assert "calc(0.32 * var(--shade, 1))" in css  # the backdrop lightens as the sheet goes down
+    task = (src / "TaskSheet.tsx").read_text(encoding="utf-8")
+    assert '<button className="grabber" onClick={onClose} aria-label="Close" />' in task  # tapping the handle still closes
+

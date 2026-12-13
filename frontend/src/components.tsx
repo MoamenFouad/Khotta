@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Task } from './api'
 import { projectCover } from './covers'
 import { useApp } from './store'
@@ -247,6 +247,9 @@ export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blo
 }
 
 export function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+  const sheetRef = useRef<HTMLElement>(null)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -254,12 +257,102 @@ export function Sheet({ open, onClose, children }: { open: boolean; onClose: () 
     document.body.style.overflow = 'hidden'
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
   }, [open, onClose])
+  useEffect(() => {
+    const sheet = sheetRef.current
+    if (!open || !sheet || !sheet.parentElement) return
+    return dragToClose(sheet, sheet.parentElement, () => closeRef.current())
+  }, [open])
   if (!open) return null
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <section className="sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>{children}</section>
+      <section ref={sheetRef} className="sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>{children}</section>
     </div>
   )
+}
+
+/** Like an iPhone sheet: drag it down to close. The sheet follows the finger and closes when it is
+ * pulled past a third of its height (at most 200 px) or flicked down; otherwise it springs back.
+ * The drag only starts when the content under the finger is scrolled to the top, so scrolling up
+ * through a long sheet still scrolls it. Returns a function that removes the listeners. */
+export function dragToClose(sheet: HTMLElement, backdrop: HTMLElement, close: () => void) {
+  let mode: 'idle' | 'maybe' | 'drag' | 'closing' = 'idle'
+  let startX = 0, startY = 0, dy = 0, atTop = true
+  let moves: { y: number; t: number }[] = []
+
+  const scrollerAt = (node: EventTarget | null) => {
+    for (let n = node instanceof Element ? node : null; n && n !== sheet; n = n.parentElement) {
+      const o = getComputedStyle(n).overflowY
+      if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight + 1) return n
+    }
+    return null
+  }
+  const place = (y: number, ms: number, ease = 'cubic-bezier(.2, .8, .2, 1)') => {
+    const shade = Math.max(0, 1 - y / Math.max(sheet.offsetHeight, 1))
+    sheet.style.transition = ms ? `transform ${ms}ms ${ease}` : 'none'
+    backdrop.style.transition = ms ? `background-color ${ms}ms ${ease}` : 'none'
+    sheet.style.transform = y ? `translateY(${y}px)` : ''
+    backdrop.style.setProperty('--shade', String(shade))
+  }
+
+  const onStart = (e: TouchEvent) => {
+    if (mode === 'closing') return
+    if (e.touches.length !== 1) { if (mode === 'drag') settle(); mode = 'idle'; return }
+    const t = e.touches[0]
+    startX = t.clientX; startY = t.clientY; dy = 0
+    const scroller = scrollerAt(e.target)
+    atTop = !scroller || scroller.scrollTop <= 0
+    moves = [{ y: t.clientY, t: e.timeStamp }]
+    mode = 'maybe'
+  }
+  const onMove = (e: TouchEvent) => {
+    if (mode !== 'maybe' && mode !== 'drag') return
+    const t = e.touches[0]
+    const dx = t.clientX - startX
+    dy = t.clientY - startY
+    if (mode === 'maybe') {
+      if (!dx && !dy) return
+      // Decide on the first move, while the browser still lets us stop its scrolling.
+      if (!atTop || dy <= 0 || Math.abs(dx) > dy) { mode = 'idle'; return }
+      mode = 'drag'
+      if (document.activeElement instanceof HTMLElement && sheet.contains(document.activeElement)) document.activeElement.blur()
+    }
+    if (e.cancelable) e.preventDefault()
+    moves.push({ y: t.clientY, t: e.timeStamp })
+    if (moves.length > 8) moves.shift()
+    place(Math.max(0, dy), 0)
+  }
+  const settle = () => {
+    place(0, 320)
+    window.setTimeout(() => { if (mode !== 'drag') { sheet.style.transition = ''; backdrop.style.transition = '' } }, 340)
+  }
+  const onEnd = (e: TouchEvent) => {
+    if (mode !== 'drag') { if (mode === 'maybe') mode = 'idle'; return }
+    // Speed over the last 100 ms of movement; a finger that stopped before letting go is not a flick.
+    const last = moves[moves.length - 1]
+    const first = moves.find((m) => last.t - m.t <= 100) ?? last
+    const held = e.timeStamp - last.t > 100
+    const speed = !held && last.t > first.t ? (last.y - first.y) / (last.t - first.t) : 0 // px per ms
+    const far = dy > Math.min(sheet.offsetHeight / 3, 200)
+    if (e.type === 'touchend' && (speed > 0.5 || (far && speed > -0.1))) {
+      mode = 'closing'
+      place(sheet.offsetHeight, 240, 'cubic-bezier(.3, .6, .4, 1)')
+      window.setTimeout(() => { close(); mode = 'idle'; place(0, 0) }, 240)
+    } else {
+      mode = 'idle'
+      settle()
+    }
+  }
+
+  sheet.addEventListener('touchstart', onStart, { passive: true })
+  sheet.addEventListener('touchmove', onMove, { passive: false })
+  sheet.addEventListener('touchend', onEnd)
+  sheet.addEventListener('touchcancel', onEnd)
+  return () => {
+    sheet.removeEventListener('touchstart', onStart)
+    sheet.removeEventListener('touchmove', onMove)
+    sheet.removeEventListener('touchend', onEnd)
+    sheet.removeEventListener('touchcancel', onEnd)
+  }
 }
 
 export function SheetNav({ title, onCancel, onDone, doneDisabled }: { title: string; onCancel: () => void; onDone?: () => void; doneDisabled?: boolean }) {

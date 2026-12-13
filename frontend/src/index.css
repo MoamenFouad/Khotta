@@ -316,7 +316,7 @@ body { background: linear-gradient(180deg, var(--wash) 0, var(--bg) 320px) no-re
 .empty-row { padding: 18px 16px; color: var(--label2); font-size: 15px; text-align: center; }
 
 /* ---------- sheet ---------- */
-.sheet-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(17, 19, 24, 0.32); display: flex; align-items: flex-end; justify-content: center; animation: fade .2s ease; }
+.sheet-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(17, 19, 24, calc(0.32 * var(--shade, 1))); display: flex; align-items: flex-end; justify-content: center; animation: fade .2s ease; }
 .sheet {
   width: 100%; max-width: 600px; height: calc(100dvh - var(--safe-t) - 44px); background: var(--bg);
   border-radius: 22px 22px 0 0; display: flex; flex-direction: column; animation: rise .28s cubic-bezier(.2, .8, .2, 1);
