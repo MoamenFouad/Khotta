@@ -840,8 +840,14 @@ body { background: linear-gradient(180deg, var(--wash) 0, var(--bg) 320px) no-re
 .row.two-line { min-height: 60px; }
 .row .t2 { display: block; font-size: 15px; }
 .row.two-line .grow { display: flex; flex-direction: column; gap: 1px; }
-.pick { display: flex; align-items: center; gap: 4px; flex: none; color: var(--label2); }
-.pick select { -webkit-appearance: none; appearance: none; padding: 6px 0; max-width: none; width: auto; text-align: right; text-align-last: right; color: var(--label2); font-size: 13px; }
+/* A select is as wide as its longest option (a long project name), so cap it and let the row's label keep its room. */
+.pick { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 55%; color: var(--label2); }
+.pick select { -webkit-appearance: none; appearance: none; padding: 6px 0; min-width: 0; max-width: 100%; width: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; text-align-last: right; color: var(--label2); font-size: 13px; }
+.pick > svg { flex: none; }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* Your Classes: class names wrap to two lines, the project picker takes what's left. */
+.row.class-row { padding-top: 10px; padding-bottom: 10px; }
+.row.class-row .pick { max-width: 42%; }
 .soon-badge { font-size: 12px; padding: 3px 8px; border-radius: 6px; background: var(--fill2); color: var(--label2); }
 
 /* ---------- sign in ---------- */
