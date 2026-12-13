@@ -1844,3 +1844,39 @@ def test_classroom_import_shared_and_done(c, team, monkeypatch):
     assert detail["project"]["name"] == "Arabic" and [t["title"] for t in detail["tasks"]] == ["Essay"]
     st = c.get("/api/classroom", headers=H(ya["token"])).json()
     assert st["linked"] == 1 and st["tasks"] == 1 and st["last_sync"]
+
+
+def test_whats_new_shows_once_to_people_who_were_here_before(c, team):
+    import re
+    from pathlib import Path
+
+    from app import whatsnew
+    from app.db import SessionLocal
+    from app.models import User
+
+    # Someone who signs up now starts on the newest release and skips the highlights.
+    r = c.post("/api/auth/register", json={"name": "Amr", "email": "amr@x.com", "password": "secret12", "invite_code": "team-code"})
+    assert r.json()["user"]["whats_new_seen"] == whatsnew.LATEST
+    assert r.json()["user"]["whats_new_unseen"] is False
+
+    # Someone from before the release (no value yet, as after the migration) sees it.
+    with SessionLocal() as db:
+        db.get(User, team["Yassin"]["id"]).whats_new_seen = None
+        db.commit()
+    tok = H(team["Yassin"]["token"])
+    me = c.get("/api/auth/me", headers=tok).json()
+    assert me["whats_new_seen"] is None and me["whats_new_unseen"] is True
+
+    # Bad or future ids are refused; marking the newest one seen hides it.
+    assert c.patch("/api/auth/me", json={"whats_new_seen": "tomorrow"}, headers=tok).status_code == 400
+    assert c.patch("/api/auth/me", json={"whats_new_seen": "2999-01-01"}, headers=tok).status_code == 400
+    r = c.patch("/api/auth/me", json={"whats_new_seen": whatsnew.LATEST}, headers=tok)
+    assert r.status_code == 200 and r.json()["whats_new_unseen"] is False
+    # An older id from a stale app never brings it back.
+    r = c.patch("/api/auth/me", json={"whats_new_seen": "2026-01-01"}, headers=tok)
+    assert r.json()["whats_new_seen"] == whatsnew.LATEST and r.json()["whats_new_unseen"] is False
+
+    # The app's newest release is the one the server knows about.
+    ts = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "whatsNew.ts").read_text()
+    ids = re.findall(r"id: '(\d{4}-\d{2}-\d{2})'", ts)
+    assert ids and max(ids) == whatsnew.LATEST

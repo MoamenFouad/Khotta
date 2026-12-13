@@ -44,6 +44,7 @@ class User(Base):
     photo_version: Mapped[int] = mapped_column(Integer, default=0)  # 0 = no photo, shows a letter
     google_sub: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)  # Sign in with Google
     apple_sub: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)   # Sign in with Apple
+    whats_new_seen: Mapped[str | None] = mapped_column(String(20), nullable=True)  # newest What's new release seen, e.g. 2026-12-13
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 

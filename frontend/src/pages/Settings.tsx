@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { api, type Me } from '../api'
 import { ClassroomSection } from '../Classroom'
 import { Avatar, I } from '../components'
@@ -7,6 +7,7 @@ import { disablePush, enablePush, isSubscribed, pushPermission } from '../push'
 import { useApp } from '../store'
 import { getTheme, setTheme, type ThemePick } from '../theme'
 import { isIOS, isStandalone } from '../util'
+import { LATEST as WHATS_NEW } from '../whatsNew'
 
 function hourLabel(h: number) {
   if (h === 0) return '12 AM'
@@ -42,6 +43,13 @@ export default function Settings() {
   const [brain, setBrain] = useState('')
   useEffect(() => { api<{ brain: string }>('/api/ai/status').then((r) => setBrain(r.brain)).catch(() => {}) }, [])
   const { me, setMe, toast } = useApp()
+  const { hash } = useLocation()
+  // What's new links here with #classroom or #appearance; the Classroom section loads a moment later.
+  useEffect(() => {
+    if (!hash) return
+    const t = window.setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350)
+    return () => window.clearTimeout(t)
+  }, [hash])
   const [subscribed, setSubscribed] = useState(false)
   const [perm, setPerm] = useState(pushPermission())
 
@@ -161,9 +169,14 @@ export default function Settings() {
         </p>
       </section>
 
-      <section className="section">
+      <section className="section" id="appearance">
         <p className="lbl">More</p>
         <div className="list">
+          <Link to="/whats-new" className="row" style={{ color: 'var(--label)' }}>
+            <span className="grow">What's new</span>
+            <span className="value">{WHATS_NEW.range.replace('December', 'Dec')}</span>
+            <I.chev />
+          </Link>
           <label className="row">
             <span className="grow">Appearance</span>
             <span className="pick">

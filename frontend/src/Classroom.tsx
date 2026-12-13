@@ -65,7 +65,7 @@ export function ClassroomSection() {
 
   const value = st.linked ? plural(st.linked, 'class') : 'Off'
   return (
-    <section className="section" style={{ gap: 6 }}>
+    <section className="section" id="classroom" style={{ gap: 6 }}>
       <h3 className="group-header">Google Classroom</h3>
       <div className="list icons">
         <div className="row">

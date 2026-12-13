@@ -16,6 +16,7 @@ import TaskList from './pages/TaskList'
 import Team from './pages/Team'
 import Today from './pages/Today'
 import { AppProvider, useApp } from './store'
+import WhatsNewPage, { WhatsNewSlides } from './WhatsNew'
 
 /**
  * Liquid Glass tab bar: Today, Projects, Chats, Team, and the mic for Khotta. Settings opens from the gear on Today.
@@ -33,7 +34,7 @@ function TabBar() {
   const swallowClick = useRef(false)
   const [hover, setHover] = useState<number | null>(null)
 
-  const is = (p: string) => (p === '/' ? loc.pathname === '/' || loc.pathname === '/inbox' || loc.pathname === '/settings' || loc.pathname === '/profile' : loc.pathname.startsWith(p))
+  const is = (p: string) => (p === '/' ? loc.pathname === '/' || loc.pathname === '/inbox' || loc.pathname === '/settings' || loc.pathname === '/profile' || loc.pathname === '/whats-new' : loc.pathname.startsWith(p))
   const tabs = [
     { to: '/', label: 'Today', on: is('/'), icon: () => <I.home /> },
     { to: '/projects', label: 'Projects', on: is('/projects') || is('/tasks'), icon: () => <I.grid /> },
@@ -133,6 +134,14 @@ function SWNavigate() {
   return null
 }
 
+/** The What's new slides, once, for people who were here before the latest release. */
+function Highlights() {
+  const { me } = useApp()
+  const loc = useLocation()
+  if (!me?.whats_new_unseen || loc.pathname === '/whats-new') return null
+  return <WhatsNewSlides />
+}
+
 function Shell() {
   const { me, ready, toastMsg } = useApp()
   if (!ready) return <div className="boot"><Spinner /></div>
@@ -155,9 +164,11 @@ function Shell() {
             <Route path="/assistant" element={<Assistant />} />
             <Route path="/inbox" element={<Inbox />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/whats-new" element={<WhatsNewPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <TabBar />
+          <Highlights />
         </div>
       )}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}

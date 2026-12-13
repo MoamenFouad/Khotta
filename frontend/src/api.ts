@@ -19,6 +19,8 @@ export interface Me {
   quiet_start: number    // local hour
   quiet_end: number
   photo_url: string | null  // null shows a letter
+  whats_new_seen?: string | null  // newest What's new release this person has seen
+  whats_new_unseen?: boolean       // true shows the highlights once (WhatsNew.tsx)
 }
 
 export interface Person {
