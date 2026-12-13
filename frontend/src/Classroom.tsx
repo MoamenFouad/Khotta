@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type ClassroomCourse, type ClassroomStatus, type ClassroomSync, type Project } from './api'
 import { I, Sheet, SheetNav } from './components'
-import { classroomToken, preloadGoogle, type Providers } from './social'
+import { classroomCode, classroomToken, preloadGoogle, type Providers } from './social'
 import { useApp } from './store'
 import { ago, plural } from './util'
 
-/** Settings: pull Google Classroom deadlines in as tasks. The Google token lives only in memory for this visit. */
+/** Settings: pull Google Classroom deadlines in as tasks. With automatic sync the server keeps the connection;
+ *  without it, a one-hour Google token lives only in memory for this visit. */
 export function ClassroomSection() {
   const { toast } = useApp()
   const [st, setSt] = useState<ClassroomStatus | null>(null)
@@ -31,23 +32,34 @@ export function ClassroomSection() {
     return bits.length ? bits.join(', ') : 'Everything’s up to date'
   }
 
-  async function sync(pick = false) {
+  const refresh = async () => setSt(await api<ClassroomStatus>('/api/classroom'))
+
+  /** One sync, by whichever way this server and person are set up. Call it from a tap: it may open Google. */
+  async function pull(connect = false): Promise<ClassroomSync> {
+    if (st!.auto && !connect) return api<ClassroomSync>('/api/classroom/sync', { body: {} })
+    if (st!.auto_available) {
+      const code = await classroomCode(clientId!, st!.scopes)
+      return api<ClassroomSync>('/api/classroom/connect', { body: { code }, headers: { 'X-Requested-With': 'XmlHttpRequest' } })
+    }
+    if (!tok.current) tok.current = await classroomToken(clientId!, st!.scopes, st!.aliases)
+    try {
+      return await api<ClassroomSync>('/api/classroom/sync', { body: { access_token: tok.current } })
+    } catch (e) {
+      tok.current = null  // expired or refused: ask Google again next time
+      throw e
+    }
+  }
+
+  async function sync(pick = false, connect = false) {
     if (busy) return
     setBusy(true)
     try {
-      if (!tok.current) tok.current = await classroomToken(clientId!, st!.scopes, st!.aliases)
-      let r: ClassroomSync
-      try {
-        r = await api<ClassroomSync>('/api/classroom/sync', { body: { access_token: tok.current } })
-      } catch (e) {
-        tok.current = null  // expired or refused: ask Google again next time
-        throw e
-      }
-      setSt(await api<ClassroomStatus>('/api/classroom'))
+      const r = await pull(connect)
+      await refresh()
       if (!r.courses.length) toast('No classes found in this Google account')
       else if (pick || r.courses.some((c) => !c.decided)) setCourses(r.courses)
       else toast(said(r))
-    } catch (e) { toast((e as Error).message) }
+    } catch (e) { toast((e as Error).message); refresh().catch(() => {}) }
     setBusy(false)
   }
 
@@ -55,15 +67,23 @@ export function ClassroomSection() {
     setCourses(null)
     setBusy(true)
     try {
+      const auto = (await api<ClassroomStatus>('/api/classroom')).auto
+      if (!auto && !tok.current) tok.current = await classroomToken(clientId!, st!.scopes, st!.aliases)
       await api('/api/classroom/links', { method: 'PUT', body: { links } })
-      const r = await api<ClassroomSync>('/api/classroom/sync', { body: { access_token: tok.current } })
-      setSt(await api<ClassroomStatus>('/api/classroom'))
+      const r = await api<ClassroomSync>('/api/classroom/sync', { body: auto ? {} : { access_token: tok.current } })
+      await refresh()
       toast(said(r))
     } catch (e) { tok.current = null; toast((e as Error).message) }
     setBusy(false)
   }
 
-  const value = st.linked ? plural(st.linked, 'class') : 'Off'
+  async function disconnect() {
+    if (!confirm('Stop syncing Classroom automatically? Tasks already imported stay.')) return
+    try { setSt(await api<ClassroomStatus>('/api/classroom/connect', { method: 'DELETE' })); toast('Automatic sync is off') }
+    catch (e) { toast((e as Error).message) }
+  }
+
+  const value = st.auto ? 'Automatic' : st.linked ? plural(st.linked, 'class') : 'Off'
   return (
     <section className="section" id="classroom" style={{ gap: 6 }}>
       <h3 className="group-header">Google Classroom</h3>
@@ -77,13 +97,18 @@ export function ClassroomSection() {
           <span className="grow">Deadlines from Classroom</span>
           <span className="value">{value}</span>
         </div>
-        <button className="row link" onClick={() => sync()} disabled={busy}>{busy ? 'Syncing…' : st.linked ? 'Sync Now' : 'Connect Google Classroom'}</button>
+        <button className="row link" onClick={() => sync()} disabled={busy}>{busy ? 'Syncing…' : st.linked || st.auto ? 'Sync Now' : 'Connect Google Classroom'}</button>
+        {st.auto_available && !st.auto && (st.linked > 0 || st.skipped > 0) && (
+          <button className="row link" onClick={() => sync(false, true)} disabled={busy}>Turn On Automatic Sync</button>
+        )}
         {(st.linked > 0 || st.skipped > 0) && <button className="row link" onClick={() => sync(true)} disabled={busy}>Choose Classes</button>}
+        {st.auto && <button className="row danger" onClick={disconnect}>Stop Automatic Sync</button>}
       </div>
       <p className="footnote">
+        {st.error && `Last automatic sync didn’t work: ${st.error} `}
         {st.last_sync
-          ? `Last synced ${ago(st.last_sync).toLowerCase()}. ${plural(st.tasks, 'task')} from Classroom. `
-          : 'Each assignment with a due date becomes a task in the project you pick for its class. '}
+          ? `${st.auto ? 'Syncs by itself every 3 hours. ' : ''}Last synced ${ago(st.last_sync).toLowerCase()}. ${plural(st.tasks, 'task')} from Classroom. `
+          : 'Every assignment becomes a task in the project you pick for its class, with its due date if it has one. '}
         Khotta only reads your classes and coursework. Turning work in on Classroom marks your part done.
       </p>
       <CoursePicker courses={courses} onCancel={() => setCourses(null)} onSave={saved} />

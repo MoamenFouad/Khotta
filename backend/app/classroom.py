@@ -3,31 +3,46 @@
 The phone asks Google for a short-lived access token with two read-only scopes and sends it to
 POST /api/classroom/sync. We check the token was issued for our GOOGLE_CLIENT_ID, use it for this
 one sync and never store it. Each person links each of their Classroom courses to a Khotta project
-once (or skips it). Every published assignment with a due date becomes one task in that project:
+once (or skips it). Every published assignment (overdue, turned in, or with no due date too) becomes one task in that project:
 a second student syncing the same assignment joins the existing task instead of making a new one.
 On every sync a moved due date or a new title updates the task, and work turned in on Classroom
 marks that person's part done.
+
+Automatic sync (when GOOGLE_CLIENT_SECRET is set): the phone gets a one-time authorization code from
+Google instead, POST /api/classroom/connect swaps it for a refresh token, which is stored encrypted
+(Fernet, key derived from JWT_SECRET) in classroom_auth. The cron tick then syncs everyone every
+few hours and tells people about new deadlines. Disconnect revokes the token at Google.
 """
 
+import base64
+import hashlib
+import logging
 from datetime import datetime, timedelta
 
 import httpx
+from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import services as S
 from .config import get_settings
-from .models import ClassroomLink, Project, Task, User, utcnow
+from .models import ClassroomAuth, ClassroomLink, Project, Task, User, utcnow
+from .push import notify
+
+log = logging.getLogger("khotta.classroom")
 
 SCOPES = ("https://www.googleapis.com/auth/classroom.courses.readonly",
           "https://www.googleapis.com/auth/classroom.coursework.me.readonly")
 API = "https://classroom.googleapis.com/v1"
 TOKENINFO = "https://oauth2.googleapis.com/tokeninfo"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+AUTO_EVERY = timedelta(hours=3)   # how often the cron syncs each connected person
+AUTO_PER_TICK = 10                # people synced per cron tick, so one tick stays short
 # Google treats this older name as the same permission as classroom.coursework.me.readonly, and its
 # consent screen settings show the older one, so a token may come back with either.
 ALIASES = {SCOPES[1]: "https://www.googleapis.com/auth/classroom.student-submissions.me.readonly"}
 MAX_COURSES = 40
-PAST_DAYS = 7          # older deadlines than this aren't imported (but tasks already made still update)
 DONE_STATES = ("TURNED_IN", "RETURNED")
 
 
@@ -45,7 +60,7 @@ def _get(url: str, token: str | None = None, params: dict | None = None) -> dict
     except httpx.HTTPError as e:
         raise ClassroomError(503, "Couldn't reach Google Classroom. Try again.") from e
     if r.status_code == 401 or (r.status_code == 400 and url == TOKENINFO):
-        raise ClassroomError(401, "Google's sign-in for Classroom expired. Tap Sync again.")
+        raise ClassroomError(400, "Google's sign-in for Classroom expired. Tap Sync again.")
     if r.status_code == 403:
         raise ClassroomError(403, "Google didn't let Khotta read Classroom. With a university account, "
                                   "its admin may need to allow Khotta first.")
@@ -77,7 +92,7 @@ def check_token(token: str) -> dict:
         raise ClassroomError(400, "Missing Google token")
     info = _get(TOKENINFO, params={"access_token": token})
     if client not in (info.get("aud"), info.get("azp")):
-        raise ClassroomError(401, "That Google sign-in wasn't made for Khotta")
+        raise ClassroomError(400, "That Google sign-in wasn't made for Khotta")
     granted = set((info.get("scope") or "").split())
     if not all(s in granted or ALIASES.get(s) in granted for s in SCOPES):
         raise ClassroomError(403, "Khotta needs permission to see your classes and coursework. Tap Sync and allow both.")
@@ -137,7 +152,12 @@ def status(db: Session, user: User) -> dict:
     imported = db.scalar(select(func.count()).select_from(Task).where(
         Task.source == "classroom", S.assigned_to(user.id))) or 0
     synced = [link.synced_at for link in links if link.synced_at]
+    auth = db.get(ClassroomAuth, user.id)
+    if auth and auth.last_sync:
+        synced.append(auth.last_sync)
     return {"available": bool(get_settings().google_client_id), "scopes": list(SCOPES), "aliases": ALIASES,
+            "auto_available": auto_available(), "auto": bool(auth) and auto_available(),
+            "error": auth.last_error if auth else None,
             "linked": sum(1 for link in links if _usable(db, user, link)), "skipped": sum(1 for link in links if link.project_id is None),
             "tasks": imported, "last_sync": S.iso(max(synced)) if synced else None}
 
@@ -170,19 +190,18 @@ def save_links(db: Session, user: User, items: list[dict]) -> None:
 def _apply(db: Session, user: User, pid: int, course: dict, cw: dict, sub_state: str | None, now: datetime,
            counts: dict) -> None:
     due = due_of(cw)
-    if cw.get("state", "PUBLISHED") != "PUBLISHED" or due is None or not cw.get("id"):
+    if cw.get("state", "PUBLISHED") != "PUBLISHED" or not cw.get("id"):
         return
     cid = str(cw["id"])[:64]
     title = (cw.get("title") or "Classroom assignment").strip()[:240]
     url = (cw.get("alternateLink") or "")[:500] or None
     t = db.scalar(select(Task).where(Task.project_id == pid, Task.source == "classroom", Task.external_id == cid))
     if t is None:
-        if due < now - timedelta(days=PAST_DAYS):
-            return
         desc = (cw.get("description") or "").strip()[:2000]
         t = S.create_task(db, user, pid, title, description=desc, due_at=due, assignee_ids=[user.id])
         t.source, t.external_id, t.external_url = "classroom", cid, url
         counts["added"] += 1
+        counts["new"].append(t)
     else:
         changed = False
         if t.title != title:
@@ -204,16 +223,20 @@ def _apply(db: Session, user: User, pid: int, course: dict, cw: dict, sub_state:
     if sub_state in DONE_STATES and not t.done_for(user.id):
         S.update_task(db, user, t.id, status="done")
         counts["done"] += 1
+    elif sub_state == "RECLAIMED_BY_STUDENT" and t.done_for(user.id):
+        S.update_task(db, user, t.id, status="todo")  # unsubmitted on Classroom: your part is open again
+        counts["updated"] += 1
 
 
-def sync(db: Session, user: User, token: str) -> dict:
+def sync(db: Session, user: User, token: str, checked: bool = False) -> dict:
     """Read the person's classes; import deadlines from the linked ones. Returns the courses for the picker."""
-    check_token(token)
+    if not checked:
+        check_token(token)
     courses = _all(f"{API}/courses", token, "courses", {"studentId": "me", "courseStates": "ACTIVE", "pageSize": 50},
                    limit=MAX_COURSES)
     links = _links(db, user)
     now = utcnow()
-    counts = {"added": 0, "updated": 0, "done": 0}
+    counts: dict = {"added": 0, "updated": 0, "done": 0, "new": []}
     for course in courses:
         if not course.get("id"):
             continue
@@ -231,4 +254,165 @@ def sync(db: Session, user: User, token: str) -> dict:
             _apply(db, user, pid, course, cw, state.get(str(cw.get("id"))), now, counts)
         link.synced_at = now
     db.flush()
-    return {**counts, "courses": [course_out(db, user, c, links.get(c["id"])) for c in courses if c.get("id")]}
+    new = counts.pop("new")
+    return {**counts, "new_tasks": [{"id": t.id, "project_id": t.project_id, "title": t.title, "due_at": S.iso(t.due_at)}
+                                    for t in new],
+            "courses": [course_out(db, user, c, links.get(c["id"])) for c in courses if c.get("id")]}
+
+
+# ---------- automatic sync: refresh tokens ----------
+
+def auto_available() -> bool:
+    s = get_settings()
+    return bool(s.google_client_id and s.google_client_secret)
+
+
+def _fernet() -> Fernet:
+    key = hashlib.sha256(b"khotta-classroom:" + get_settings().jwt_secret.encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+def _post(url: str, data: dict) -> tuple[int, dict]:
+    try:
+        with httpx.Client(timeout=20) as c:
+            r = c.post(url, data=data)
+    except httpx.HTTPError as e:
+        raise ClassroomError(503, "Couldn't reach Google. Try again.") from e
+    try:
+        body = r.json()
+    except ValueError:
+        body = {}
+    return r.status_code, body
+
+
+def _granted_ok(scope: str) -> bool:
+    granted = set((scope or "").split())
+    return all(s in granted or ALIASES.get(s) in granted for s in SCOPES)
+
+
+def exchange_code(code: str, origin: str) -> dict:
+    """Swap the one-time code from Google's popup for tokens. Popup codes are bound to "postmessage";
+    if Google wants the page's origin instead, try that."""
+    st = get_settings()
+    if not auto_available():
+        raise ClassroomError(400, "Automatic Classroom sync isn't set up on this server yet")
+    if not code or len(code) > 2048:
+        raise ClassroomError(400, "Missing Google code")
+    base = {"code": code, "client_id": st.google_client_id, "client_secret": st.google_client_secret,
+            "grant_type": "authorization_code"}
+    tries = ["postmessage"] + ([origin] if origin else [])
+    for i, redirect in enumerate(tries):
+        status, body = _post(TOKEN_URL, {**base, "redirect_uri": redirect})
+        if status == 200 and body.get("access_token"):
+            return body
+        if body.get("error") == "redirect_uri_mismatch" and i + 1 < len(tries):
+            continue
+        log.warning("Classroom code exchange failed: %s", body.get("error"))
+        raise ClassroomError(400, "Google didn't accept that sign-in. Tap Connect again.")
+    raise ClassroomError(400, "Google didn't accept that sign-in. Tap Connect again.")
+
+
+class Disconnected(ClassroomError):
+    """Google no longer accepts the refresh token: revoked, expired or the password changed."""
+
+
+def access_token_for(auth: ClassroomAuth) -> str:
+    st = get_settings()
+    try:
+        refresh = _fernet().decrypt(auth.refresh_enc.encode()).decode()
+    except (InvalidToken, ValueError) as e:
+        raise Disconnected(409, "Connect Google Classroom again.") from e
+    status, body = _post(TOKEN_URL, {"client_id": st.google_client_id, "client_secret": st.google_client_secret,
+                                     "refresh_token": refresh, "grant_type": "refresh_token"})
+    if status == 200 and body.get("access_token"):
+        return body["access_token"]
+    if body.get("error") in ("invalid_grant", "unauthorized_client", "invalid_client"):
+        raise Disconnected(409, "Google disconnected Khotta from Classroom. Connect again.")
+    raise ClassroomError(502, "Google had a problem. Try again in a minute.")
+
+
+def connect(db: Session, user: User, code: str, origin: str = "") -> dict:
+    tokens = exchange_code(code, origin)
+    if not _granted_ok(tokens.get("scope", "")):
+        raise ClassroomError(403, "Khotta needs permission to see your classes and coursework. Tap Connect and allow both.")
+    auto = bool(tokens.get("refresh_token"))
+    if auto:
+        auth = db.get(ClassroomAuth, user.id) or ClassroomAuth(user_id=user.id)
+        auth.refresh_enc = _fernet().encrypt(tokens["refresh_token"].encode()).decode()
+        auth.connected_at, auth.last_error = utcnow(), None
+        db.add(auth)
+    out = sync(db, user, tokens["access_token"], checked=True)
+    if auto:
+        db.get(ClassroomAuth, user.id).last_sync = utcnow()
+    return {**out, "auto": auto}
+
+
+def sync_saved(db: Session, user: User) -> dict:
+    """Sync with the stored connection (the Sync Now button once automatic sync is on)."""
+    auth = db.get(ClassroomAuth, user.id)
+    if not auth or not auto_available():
+        raise ClassroomError(400, "Connect Google Classroom first")
+    try:
+        out = sync(db, user, access_token_for(auth), checked=True)
+    except Disconnected:
+        db.delete(auth)
+        db.flush()
+        raise
+    auth.last_sync, auth.last_error = utcnow(), None
+    return out
+
+
+def disconnect(db: Session, user: User) -> None:
+    auth = db.get(ClassroomAuth, user.id)
+    if not auth:
+        return
+    try:
+        _post(REVOKE_URL, {"token": _fernet().decrypt(auth.refresh_enc.encode()).decode()})
+    except (ClassroomError, InvalidToken, ValueError):
+        pass  # gone on our side either way
+    db.delete(auth)
+    db.flush()
+
+
+def _tell_new(db: Session, user: User, new: list[dict]) -> None:
+    new = [n for n in new if not (t := db.get(Task, n["id"])) or not t.done_for(user.id)]
+    if not new:
+        return
+    first = new[0]
+    if len(new) == 1:
+        title, body = "New deadline from Classroom", f"“{first['title']}” was added to your tasks."
+    else:
+        title = f"{len(new)} new deadlines from Classroom"
+        body = ", ".join(f"“{n['title']}”" for n in new[:3]) + (" and more" if len(new) > 3 else "") + " were added."
+    notify(db, user.id, "classroom_new", title, body, f"/projects/{first['project_id']}?task={first['id']}")
+
+
+def auto_sync(db: Session, now: datetime | None = None) -> int:
+    """Cron: sync the people whose last automatic sync is older than AUTO_EVERY. Returns how many ran."""
+    if not auto_available():
+        return 0
+    now = now or utcnow()
+    due = list(db.scalars(select(ClassroomAuth).where(
+        (ClassroomAuth.last_sync.is_(None)) | (ClassroomAuth.last_sync <= now - AUTO_EVERY))
+        .order_by(ClassroomAuth.last_sync.is_not(None), ClassroomAuth.last_sync).limit(AUTO_PER_TICK)))
+    ran = 0
+    for auth in due:
+        user = db.get(User, auth.user_id)
+        if not user:
+            continue
+        try:
+            with db.begin_nested():
+                out = sync(db, user, access_token_for(auth), checked=True)
+                _tell_new(db, user, out["new_tasks"])
+            auth.last_sync, auth.last_error = now, None
+            ran += 1
+        except Disconnected:
+            db.delete(auth)
+            notify(db, user.id, "classroom_disconnected", "Reconnect Google Classroom",
+                   "Google stopped letting Khotta read your classes. Open Settings and tap Connect.", "/settings")
+        except Exception as e:  # one person's problem never stops the others
+            auth.last_sync = now  # try again next round, not every tick
+            auth.last_error = (getattr(e, "message", None) or type(e).__name__)[:300]
+            log.warning("Classroom auto sync failed for user %s: %s", user.id, auth.last_error)
+    db.flush()
+    return ran

@@ -13,6 +13,11 @@ declare global {
           callback: (r: { access_token?: string; error?: string; scope?: string }) => void
           error_callback?: (e: { type?: string }) => void
         }) => { requestAccessToken: (o?: Record<string, unknown>) => void }
+        initCodeClient: (o: {
+          client_id: string; scope: string; ux_mode?: 'popup'; select_account?: boolean
+          callback: (r: { code?: string; error?: string; scope?: string }) => void
+          error_callback?: (e: { type?: string }) => void
+        }) => { requestCode: () => void }
       }
     } }
     AppleID?: { auth: { init: (o: Record<string, unknown>) => void } }
@@ -85,6 +90,24 @@ export async function classroomToken(clientId: string, scopes: string[], aliases
       error_callback: (e) => fail(new Error(e?.type === 'popup_closed' ? 'Google closed before you finished.' : 'Couldn’t open Google. Allow popups and try again.')),
     })
     client.requestAccessToken()
+  })
+}
+
+/** Asks Google for a one-time code the server swaps for a lasting, read-only Classroom connection. Call it from a tap. */
+export async function classroomCode(clientId: string, scopes: string[]): Promise<string> {
+  await script('https://accounts.google.com/gsi/client')
+  const o = window.google?.accounts.oauth2
+  if (!o) throw new Error('Google didn’t load. Check your connection.')
+  return new Promise((ok, fail) => {
+    const client = o.initCodeClient({
+      client_id: clientId, scope: scopes.join(' '), ux_mode: 'popup', select_account: true,
+      callback: (r) => {
+        if (r.error || !r.code) return fail(new Error(r.error === 'access_denied' ? 'Khotta needs permission to see your classes.' : 'Google didn’t finish. Try again.'))
+        ok(r.code)
+      },
+      error_callback: (e) => fail(new Error(e?.type === 'popup_closed' ? 'Google closed before you finished.' : 'Couldn’t open Google. Allow popups and try again.')),
+    })
+    client.requestCode()
   })
 }
 

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import SessionLocal
 from .models import Notification, Project, ProjectMember, ReminderLog, Task, User, utcnow
-from . import roast
+from . import classroom, roast
 from .push import notify
 from .services import assigned_to
 
@@ -215,6 +215,7 @@ def run_tick(db: Session, now: datetime | None = None) -> dict:
         "briefs": morning_briefs(db, now),
         "nudges": nudges(db, now),
         "roasts": roast.auto_roasts(db, now) if get_settings().roasts_enabled else 0,
+        "classroom": classroom.auto_sync(db, now),
     }
     db.commit()
     return result

@@ -88,9 +88,9 @@ export interface Task {
   external_url?: string | null     // the assignment in Classroom
 }
 
-export interface ClassroomStatus { available: boolean; scopes: string[]; aliases: Record<string, string>; linked: number; skipped: number; tasks: number; last_sync: string | null }
+export interface ClassroomStatus { available: boolean; auto_available: boolean; auto: boolean; error: string | null; scopes: string[]; aliases: Record<string, string>; linked: number; skipped: number; tasks: number; last_sync: string | null }
 export interface ClassroomCourse { id: string; name: string; section: string; project_id: number | null; skipped: boolean; decided: boolean; suggested_project_id: number | null }
-export interface ClassroomSync { added: number; updated: number; done: number; courses: ClassroomCourse[] }
+export interface ClassroomSync { added: number; updated: number; done: number; courses: ClassroomCourse[]; auto?: boolean }
 
 export interface ChecklistItem { id: number; text: string; done: boolean; position: number }
 export interface Comment { id: number; task_id: number; user_id: number | null; body: string; created_at: string }
@@ -175,8 +175,8 @@ export class ApiError extends Error {
 let onUnauthorized: () => void = () => {}
 export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn }
 
-export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
-  const headers: Record<string, string> = {}
+export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; form?: FormData; headers?: Record<string, string> } = {}): Promise<T> {
+  const headers: Record<string, string> = { ...opts.headers }
   const t = token.get()
   if (t) headers.Authorization = `Bearer ${t}`
   let body: BodyInit | undefined
