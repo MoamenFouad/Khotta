@@ -1915,4 +1915,28 @@ def test_tab_bar_lens_magnifies_the_tabs():
     assert "transition: inherit" in view and "calc(400% + 8px)" in view
     assert re.search(r"^\.tabbar \.lens \{[^}]*overflow: hidden", css, re.M)
     assert "-webkit-mask-composite: xor" in css  # the rainbow rim in Safari
-    assert "—" not in app and "—" not in css
+
+
+def test_tab_bar_glass_glides_like_ios():
+    # Like iOS 26: a tap lifts the pill into glass that glides to the tab and then settles, and only the rim
+    # shows the larger, color-split copy. The resting pill is opaque and its background doesn't fade, so the
+    # real tab under it never shows next to the enlarged copy while the glass settles.
+    import re
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[2] / "frontend" / "src"
+    app = (src / "App.tsx").read_text(encoding="utf-8")
+    finish = app[app.index("const finish ="):app.index("if (hidden) return null")]
+    assert "glideTo(target)" in finish  # a tap or a release glides, it doesn't just slide the pill
+    assert "settleTimer.current = window.setTimeout(() => rest(i), GLIDE_MS)" in app
+    assert "prefers-reduced-motion: reduce" in app  # no glide for people who turn motion down
+    assert 'className="lens-zone edge"' in app and "mag * 1.12" in app
+    css = (src / "index.css").read_text(encoding="utf-8")
+    glass = css[css.index("/* Liquid Glass lens (see TabBar"):]
+    for rule in re.findall(r"^\.tabbar[^{]*\.lens \{[^}]*transition:([^;]*);", glass, re.M):
+        assert "background" not in rule
+    assert re.search(r"^\.lens-zone\.edge \{[^}]*visibility: hidden", glass, re.M)
+    assert re.search(r"^\.tabbar\.pressing \{ transform: scale", glass, re.M)  # the bar swells a touch
+    root = css[css.index(":root {"):css.index("}", css.index(":root {"))]
+    assert "--lens-solid: #" in root
+    assert "\u2014" not in app and "\u2014" not in css

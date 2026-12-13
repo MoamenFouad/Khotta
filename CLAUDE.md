@@ -116,14 +116,18 @@ frontend/src/
   Fixed-width digits (`tabular-nums`) only on the countdown and badges: on all text the font also
   widens commas and colons. The viewport has `maximum-scale=1` so iPhone doesn't zoom into fields. The tab
   bar is Liquid Glass (`.glass`, a sliding `.lens`): Today, Projects, Chats, Team, plus the mic
-  for Khotta. Like iOS, press anywhere on it and the lens jumps under the finger and swells; drag
-  and it follows, stretching with speed; release springs it onto the nearest tab and opens it
-  (pointer events with capture in `TabBar`, `.pressing` and `.dragging` classes; the highlighted
-  tab uses `.lit`, because NavLink adds its own `.active`). The lens is a magnifier: it holds a copy of the
-  tabs (`.lens-view`, all drawn lit) that moves against the lens so it lines up with the real ones, so the lens's
-  own scale enlarges what's under it; pressed, it grows past the bar, turns clear above and below it, and gets a
-  rainbow rim (`place()` in `TabBar` sets the transforms and `--sy`). Safari can't bend the page behind with SVG
-  filters in `backdrop-filter`, so only the tabs are magnified. Taps and the keyboard still work. Today's title row has the bell (Notifications), a gear (Settings) and your photo
+  for Khotta. Like iOS 26, the selected pill turns into clear glass while it moves: press anywhere on
+  the bar and the glass lifts under the finger (the bar swells a touch); drag and it follows, stretching
+  with speed; let go, or tap a tab, and it glides, wider and still glass, onto the tab (`glideTo`,
+  `GLIDE_MS`), then settles back into the pill. A page change from elsewhere glides too. Pointer events
+  with capture in `TabBar`; `.pressing` while the glass is up, plus `.dragging` or `.gliding`; the
+  highlighted tab uses `.lit`, because NavLink adds its own `.active`. The glass is a magnifier: it holds
+  copies of the tabs (`.lens-view`, drawn lit) that move against it so they line up with the real ones,
+  `.lens-mag` scales them by the magnification whatever the lens's own stretch, and a second, larger copy
+  split into colors shows only near the rim (`.lens-zone.edge`), standing in for light bending at the
+  edge. Safari can't bend the page behind with SVG filters in `backdrop-filter`, so only the tabs are
+  magnified. The resting pill is opaque (`--lens-solid`) and the lens's background never transitions, so
+  the real tab can't show through while the glass settles. Taps and the keyboard still work. Today's title row has the bell (Notifications), a gear (Settings) and your photo
   (Profile). Profile and Settings are separate pages: Profile (`pages/Profile.tsx`) is your photo,
   name, stats (`GET /api/auth/me/stats`), your projects, Change password
   (`POST /api/auth/me/password`, needs the current one unless the account has none yet) and Sign out; Settings is Khotta,
