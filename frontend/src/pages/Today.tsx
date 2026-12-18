@@ -5,7 +5,8 @@ import { QuickAdd } from '../QuickAdd'
 import { Avatar, Empty, I, ProjectIcon, Spinner, TaskRow, LoadError, assigneesOf, isDoneFor, useNudges, useRefreshOnReturn, viewStatus } from '../components'
 import { enablePush, pushPermission } from '../push'
 import { useApp } from '../store'
-import { describeActivity, dueHeadline, dueState, isIOS, isStandalone, timeLabel } from '../util'
+import { describeActivity, dueHeadline, dueState, isIOS, isStandalone, sameLocalDay, timeLabel } from '../util'
+import { projectCover } from '../covers'
 
 const ONLINE_MS = 5 * 60 * 1000
 const PUSH_LATER_KEY = 'khotta.pushLater'
@@ -22,6 +23,78 @@ function Countdown({ iso }: { iso: string }) {
     : <p className="hero-clock" aria-label={`${h} hours ${m} minutes left`}>{h}:{p(m)}<span>:{p(s)}</span></p>
 }
 
+/* ---------- Today previews (localStorage khotta.todayPreview: p = progress, w = week, a = agenda) ---------- */
+const PREVIEW = (typeof localStorage !== 'undefined' && localStorage.getItem('khotta.todayPreview')) || ''
+
+/** How your day is going: a bar that fills as you finish today's tasks (goal gradient), and your streak. */
+function DayCard({ s }: { s: Summary }) {
+  const total = Math.max(s.my.planned_today, s.my.done_today)
+  const done = s.my.done_today
+  const left = total - done
+  return (
+    <section className="day-card">
+      <div className="day-top">
+        <span className="day-n"><b>{done}</b> of {total} done today</span>
+        {s.my.streak > 1 && <span className="day-streak"><I.flame size={14} />{s.my.streak} days on time</span>}
+      </div>
+      <div className="day-bar" role="img" aria-label={`${done} of ${total} done`}>
+        {Array.from({ length: Math.max(total, 1) }, (_, i) => <i key={i} className={i < done ? 'on' : ''} />)}
+      </div>
+      <p className="day-sub">{total === 0 ? 'Nothing due today. Get ahead on something below.' : left === 0 ? 'All done for today. Nice.' : `${left} left today. Next up is at the top.`}</p>
+    </section>
+  )
+}
+
+/** The next 7 days: how much is due each day; tap a day to see just that day. */
+function WeekStrip({ tasks, day, setDay }: { tasks: Task[]; day: number; setDay: (n: number) => void }) {
+  const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + i); return d })
+  return (
+    <nav className="week" aria-label="This week">
+      {days.map((d, i) => {
+        const n = tasks.filter((t) => sameLocalDay(t.due_at, d)).length
+        return (
+          <button key={i} className={`wk ${day === i ? 'on' : ''}`} onClick={() => setDay(day === i ? -1 : i)} aria-pressed={day === i}
+            aria-label={`${d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric' })}, ${n} due`}>
+            <span className="wk-d">{i === 0 ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short' })}</span>
+            <span className="wk-n">{d.getDate()}</span>
+            <span className="wk-dots">{Array.from({ length: Math.min(n, 3) }, (_, k) => <i key={k} />)}</span>
+          </button>
+        )
+      })}
+    </nav>
+  )
+}
+
+/** Agenda: one row per task with its time in a column on the left, grouped by day. */
+function agendaGroups(list: Task[]) {
+  const out: { key: string; title: string; items: Task[] }[] = []
+  const today = new Date(); today.setHours(0, 0, 0, 0)
+  for (const t of list) {
+    let key = 'none', title = 'No due date'
+    if (t.due_at) {
+      const d = new Date(t.due_at); const day = new Date(d); day.setHours(0, 0, 0, 0)
+      const diff = Math.round((day.getTime() - today.getTime()) / 86400000)
+      if (d.getTime() < Date.now()) { key = 'late'; title = 'Overdue' }
+      else if (diff === 0) { key = 'd0'; title = 'Tonight' }
+      else if (diff === 1) { key = 'd1'; title = 'Tomorrow, ' + d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) }
+      else if (diff < 7) { key = 'd' + diff; title = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) }
+      else { key = 'later'; title = 'Later' }
+    }
+    let g = out.find((x) => x.key === key)
+    if (!g) { g = { key, title, items: [] }; out.push(g) }
+    g.items.push(t)
+  }
+  const rank = (k: string) => (k === 'late' ? -1 : k === 'later' ? 98 : k === 'none' ? 99 : Number(k.slice(1)))
+  return out.sort((a, b) => rank(a.key) - rank(b.key))
+}
+function AgendaTime({ t }: { t: Task }) {
+  if (!t.due_at) return <span className="ag-time muted">Any time</span>
+  const d = new Date(t.due_at)
+  if (d.getTime() < Date.now()) return <span className="ag-time late">{Math.max(1, Math.round((Date.now() - d.getTime()) / 86400000))}d<small>late</small></span>
+  const [hm, ap] = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).split(' ')
+  return <span className="ag-time">{hm}<small>{ap}</small></span>
+}
+
 export default function Today() {
   const { me, team, people, toast, unread, refreshTeam } = useApp()
   const nav = useNavigate()
@@ -29,6 +102,7 @@ export default function Today() {
   const [loadErr, setLoadErr] = useState<string | null>(null)
   const [summary, setSummary] = useState<Summary | null>(null)
   const [adding, setAdding] = useState(false)
+  const [day, setDay] = useState(-1)
   const loaded = useRef(false)  // after the first load, a failed refresh is a toast, not an error screen
   const [projects, setProjects] = useState<Record<number, Project>>({})
   const [feed, setFeed] = useState<ActivityItem[]>([])
@@ -152,6 +226,9 @@ export default function Today() {
         </nav>
       )}
 
+      {PREVIEW.includes('p') && summary && <DayCard s={summary} />}
+      {PREVIEW.includes('w') && tasks && <WeekStrip tasks={tasks} day={day} setDay={setDay} />}
+
       {!tasks && (loadErr ? <LoadError message={loadErr} onRetry={() => { setLoadErr(null); load() }} /> : <Spinner />)}
       {tasks && tasks.length === 0 && (
         <Empty title="Nothing on your plate" icon={<I.check size={26} color="currentColor" />}
@@ -160,8 +237,9 @@ export default function Today() {
         </Empty>
       )}
 
-      {hero && hero.due_at && (
-        <section className="hero-card">
+      {hero && hero.due_at && day <= 0 && (
+        <section className={`hero-card ${PREVIEW.includes('a') ? 'with-art' : ''}`}>
+          {PREVIEW.includes('a') && <img className="hero-art" src={projects[hero.project_id]?.photo_url || projectCover(hero.project_id)} alt="" aria-hidden="true" />}
           <div className="hero-top">
             <span className={new Date(hero.due_at).getTime() - Date.now() < 24 * 3600 * 1000 ? 'soon' : undefined}>{dueHeadline(hero.due_at)}</span>
             {projects[hero.project_id] && (
@@ -196,7 +274,24 @@ export default function Today() {
         </section>
       )}
 
-      {groups.map((g) => (
+      {(PREVIEW.includes('a') ? agendaGroups(rest) : day > 0 ? [{ key: 'day', title: new Date(Date.now() + day * 86400000).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }), items: (tasks || []).filter((t) => sameLocalDay(t.due_at, new Date(Date.now() + day * 86400000))) }] : groups).map((g) => PREVIEW.includes('a') ? (
+        <section key={g.key} className="section">
+          <p className={`lbl ${g.key === 'late' ? 'late' : ''}`}>{g.title}</p>
+          <div className="list agenda">
+            {g.items.map((t) => (
+              <div key={t.id} className="ag-row">
+                <AgendaTime t={t} />
+                <span className="ag-bar" style={{ background: projects[t.project_id]?.color || 'var(--sky)' }} />
+                <button className="ag-main" onClick={() => open(t)}>
+                  <span className="ag-title" dir="auto">{t.title}</span>
+                  <span className="ag-sub one-line" dir="auto">{projects[t.project_id]?.name}{assigneesOf(t).length > 1 ? `, ${(t.done_ids || []).length} of ${assigneesOf(t).length} done` : t.estimate_hours ? `, ${t.estimate_hours} h` : ''}</span>
+                </button>
+                <button className={`check ${isDoneFor(t, me?.id) ? 'on' : ''}`} onClick={() => setStatus(t, isDoneFor(t, me?.id) ? 'todo' : 'done')} aria-label={`Mark ${t.title} done`} />
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : (
         <section key={g.key} className="section">
           <p className={`lbl ${g.key === 'late' ? 'late' : ''}`}>{g.title}</p>
           <div className="list">
