@@ -2379,9 +2379,9 @@ def test_today_holds_your_lists_and_quick_add(c, team):
     mt = c.get("/api/team/my-tasks", headers=H(mo["token"])).json()
     assert all("due_at" in x and "project_id" in x for x in mt)
     proj = next(p for p in c.get("/api/projects", headers=H(mo["token"])).json() if p["id"] == pid)
-    assert proj["color"] and "thumb_url" in proj
+    assert "thumb_url" in proj  # the countdown card uses the project photo, else its cover
     assert "<WeekStrip tasks={tasks} day={day} onPick={setDay} />" in today
-    assert "agenda={{ color: projects[t.project_id]?.color" in today and "Show all" in today
+    assert "agenda={{ color: coverColor(t.project_id) }}" in today and "Show all" in today
     assert 'className="hero-art"' in today
     agenda = (src / "Agenda.tsx").read_text(encoding="utf-8")
     assert "Array.from({ length: 7 }" in agenda and "Math.min(n, 3)" in agenda  # 7 days, up to 3 dots
