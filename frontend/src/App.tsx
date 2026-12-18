@@ -17,6 +17,7 @@ import Team from './pages/Team'
 import Today from './pages/Today'
 import { AppProvider, useApp } from './store'
 import WhatsNewPage, { WhatsNewSlides } from './WhatsNew'
+import Mock from './Mocks'
 
 /**
  * Liquid Glass tab bar: Today, Projects, Chats, Team, and the mic for Khotta. Settings opens from the gear on Today.
@@ -195,6 +196,9 @@ function Shell() {
             <Route path="/inbox" element={<Inbox />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/whats-new" element={<WhatsNewPage />} />
+            <Route path="/mock/:n" element={<Mock />} />
+            <Route path="/team/mock/:n" element={<Mock />} />
+            <Route path="/projects/mock/:n" element={<Mock />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <TabBar />
