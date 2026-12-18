@@ -96,7 +96,8 @@ export default function Projects() {
         <button className="round-btn" onClick={openCreate} aria-label="New project"><I.plus /></button>
       </div>
 
-      <div className="tiles two">
+      {/* Your lists (due today, overdue, mine, review) moved to Today; Projects is just projects. */}
+      <div className="tiles two" style={{ display: 'none' }}>
         {tiles.map((t) => (
           <Link key={t.name} to={t.to} className={`tile ${t.dot ? 'alert' : ''} ${t.num === 0 ? 'zero' : ''}`}>
             <span className="num">{summary ? t.num : '\u00a0'}</span>
