@@ -11,12 +11,15 @@ interface Ctx {
   signOut: () => void
   setMe: (m: Me) => void
   refreshTeam: () => Promise<void>
-  toast: (msg: string) => void
+  toast: (msg: string, action?: ToastAction) => void
   toastMsg: string | null
+  toastAction: ToastAction | null
   unread: number
   chatUnread: number          // unread group chat messages, for the Chats tab
   refreshUnread: () => Promise<void>
 }
+
+export type ToastAction = { label: string; run: () => void }
 
 const AppCtx = createContext<Ctx>(null as unknown as Ctx)
 export const useApp = () => useContext(AppCtx)
@@ -26,6 +29,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
   const [team, setTeam] = useState<Team | null>(null)
   const [toastMsg, setToast] = useState<string | null>(null)
+  const [toastAction, setToastAction] = useState<ToastAction | null>(null)
   const [unread, setUnread] = useState(0)
   const [chatUnread, setChatUnread] = useState(0)
 
@@ -72,9 +76,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => { document.removeEventListener('visibilitychange', onFocus); clearInterval(tick); off(); clearTimeout(soon) }
   }, [me, refreshTeam, refreshUnread])
 
-  const toast = useCallback((msg: string) => {
-    setToast(msg)
-    window.setTimeout(() => setToast((m) => (m === msg ? null : m)), 3200)
+  // A toast with an action (like Undo) stays a little longer so there's time to tap it.
+  const toast = useCallback((msg: string, action?: ToastAction) => {
+    setToast(msg); setToastAction(action || null)
+    window.setTimeout(() => setToast((m) => (m === msg ? null : m)), action ? 5000 : 3200)
   }, [])
 
   const people: Ctx['people'] = {}
@@ -83,7 +88,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   return (
     <AppCtx.Provider value={{
-      me, ready, team, people, toast, toastMsg, unread, chatUnread, refreshUnread, refreshTeam, setMe,
+      me, ready, team, people, toast, toastMsg, toastAction, unread, chatUnread, refreshUnread, refreshTeam, setMe,
       signIn: (t, m) => { token.set(t); setMe(m) },
       signOut,
     }}>

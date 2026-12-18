@@ -74,7 +74,7 @@ export default function Inbox() {
       </div>
       <h1 className="large-title">Notifications</h1>
       {!items && <Spinner />}
-      {items?.length === 0 && <Empty title="No notifications yet">You’ll see new tasks, reviews and reminders here.</Empty>}
+      {items?.length === 0 && <Empty title="No notifications yet" icon={<I.bell size={26} />}>You’ll see new tasks, reviews and reminders here.</Empty>}
       {fresh.length > 0 && (
         <section className="section"><p className="lbl">New</p><div className="list">{fresh.map(row)}</div></section>
       )}

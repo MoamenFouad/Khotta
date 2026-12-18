@@ -2265,3 +2265,25 @@ def test_dark_theme_is_graphite():
     # It ships with a What's new slide.
     ts = (web / "src" / "whatsNew.ts").read_text(encoding="utf-8")
     assert "key: 'graphite'" in ts
+
+
+def test_undo_after_ticking_puts_the_task_back(c, team):
+    """The app's Undo toast sends the stage the task had before it was ticked; that must restore it."""
+    mo, ya = team["Mo"], team["Yassin"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Undo", "member_ids": [ya["id"]]}).json()["id"]
+    # One person, in progress: done, then Undo back to in progress
+    t = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+               json={"title": "Wire the UART test", "assignee_ids": [mo["id"]], "status": "in_progress"}).json()
+    assert c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"status": "done"}).json()["status"] == "done"
+    r = c.patch(f"/api/tasks/{t['id']}", headers=H(mo["token"]), json={"status": "in_progress"}).json()
+    assert r["status"] == "in_progress" and r["completed_at"] is None
+    # A new task with no stage starts in To do (the List view no longer picks In progress)
+    assert c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]), json={"title": "Lab report"}).json()["status"] == "todo"
+    # Shared, still to do: my part done, then Undo reopens only my part and leaves the other untouched
+    s = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+               json={"title": "Final report", "assignee_ids": [mo["id"], ya["id"]]}).json()
+    assert c.patch(f"/api/tasks/{s['id']}", headers=H(ya["token"]), json={"status": "done"}).json()["done_ids"] == [ya["id"]]
+    x = c.patch(f"/api/tasks/{s['id']}", headers=H(mo["token"]), json={"status": "done"}).json()
+    assert x["status"] == "done" and sorted(x["done_ids"]) == sorted([mo["id"], ya["id"]])
+    y = c.patch(f"/api/tasks/{s['id']}", headers=H(mo["token"]), json={"status": "in_progress"}).json()
+    assert y["status"] == "in_progress" and y["done_ids"] == [ya["id"]]

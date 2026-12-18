@@ -101,7 +101,9 @@ export default function ProjectBoard() {
 
   async function toggle(t: Task) {
     try {
-      await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { status: isDoneFor(t, me?.id) ? 'todo' : 'done' } })
+      const before = viewStatus(t, me?.id), done = isDoneFor(t, me?.id)
+      await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { status: done ? 'todo' : 'done' } })
+      if (!done) toast(assigneesOf(t).length > 1 ? 'Your part is done' : `Done: ${t.title}`, { label: 'Undo', run: () => move(t, before) })
       load(); refreshTeam()
     } catch (e) { toast((e as Error).message) }
   }
@@ -277,7 +279,7 @@ export default function ProjectBoard() {
       )}
 
       <TaskSheet open={sheetOpen} onClose={() => setSheetOpen(false)} projectId={pid} task={sheetTask ? tasks.find((x) => x.id === sheetTask.id) || sheetTask : null} projectName={project.name}
-        members={members} tasks={tasks} isAdmin={isAdmin} defaultStatus={current === 'done' ? 'todo' : current} onChanged={() => { load(); refreshTeam() }} />
+        members={members} tasks={tasks} isAdmin={isAdmin} defaultStatus={view !== 'board' || current === 'done' ? 'todo' : current} onChanged={() => { load(); refreshTeam() }} />
 
       <ProjectSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} data={data} isAdmin={isAdmin}
         teamPeople={team?.people || []} onChanged={load} onDeleted={() => nav('/projects')} />

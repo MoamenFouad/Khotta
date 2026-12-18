@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type ChatListItem, type ChatMsg } from '../api'
-import { I, ProjectIcon, Spinner } from '../components'
+import { Empty, I, ProjectIcon, Spinner } from '../components'
 import { useApp } from '../store'
 import { timeLabel } from '../util'
 
@@ -66,7 +66,12 @@ export default function Chats() {
       <section className="section">
         <p className="lbl">Squads</p>
         {!chats ? <Spinner /> : shown.length === 0 ? (
-          <p className="footnote">{q ? 'No matches.' : 'Each project gets a chat. Make a project to start one.'}</p>
+          q ? <p className="footnote">No matches.</p> : (
+          <Empty title="No squad chats yet" icon={<I.chat size={26} />}
+            action={<Link to="/projects?new=1" className="btn primary small">New project</Link>}>
+            Each project gets its own chat for everyone in it.
+          </Empty>
+        )
         ) : (
           <div className="list">
             {shown.map((c) => (

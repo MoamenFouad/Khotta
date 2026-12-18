@@ -159,6 +159,17 @@ function Picture({ art }: { art: Art }) {
           <div className="wn-chips"><span className="wn-pill">Open on GitHub {SrcIcon.out(13)}</span></div>
         </div>
       )
+    case 'polish':
+      return (
+        <div className="wn-art col">
+          <div className="wn-toast"><span>Done: Lab report</span><b>Undo</b></div>
+          <div className="wn-mini list">
+            <div className="wn-li"><span className="wn-circle on">{<I.check size={12} color="currentColor" />}</span><span className="grow"><b className="struck">Lab report</b><small>Embedded lab 4</small></span></div>
+            <div className="wn-li"><span className="wn-circle" /><span className="grow"><b>Final report</b><small>Networks project, 0 of 4 done</small></span></div>
+          </div>
+          <div className="wn-chips"><span className="wn-pill">Who’s free tomorrow?</span><span className="wn-pill">Plan my week</span></div>
+        </div>
+      )
     case 'nudge':
       return (
         <div className="wn-art col">

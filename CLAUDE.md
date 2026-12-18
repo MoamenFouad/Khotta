@@ -138,7 +138,13 @@ frontend/src/
   groups are `.lbl` (13 px, medium), titles 28 px, buttons 48 px tall with 12 px corners, one letter
   per person. `TaskRow` is circle, title, one short line (who or "2 of 4 done", status, hours,
   "no slack" for critical-path tasks, "After X" with a lock when waiting) and a compact due time
-  (`rowDue`). Today: Happening now (teammates' activity in the last day), the countdown card for
+  (`rowDue`). Tap areas are at least 44 px without changing the look: the 22 px task circle, the
+  Today photo and the Settings `.pick` selects get invisible padding. Ticking a task on Today or a
+  project shows "Done: X" with Undo (`toast(msg, { label, run })` in `store.tsx`; Undo sends back the
+  stage the task had). Empty lists use `Empty` with an icon and one next step (Plan with Khotta, New
+  project; `/projects?new=1` opens New project). Projects tiles with 0 fade. The Today notifications
+  card has Not now, which hides it on that phone for 7 days (localStorage `khotta.pushLater`). A new
+  task starts in To do, except from a Board column, which uses that column. Today: Happening now (teammates' activity in the last day), the countdown card for
   your next task with everyone's part, then the rest. The project page reads the timeline for its
   "On track, finishes Wed, 1 day early" card. Projects rows use `late_count` from the API.
   The task sheet opens as a view (title, one-line summary, stage switch, everyone's part,

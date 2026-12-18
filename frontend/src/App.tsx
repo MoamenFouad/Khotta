@@ -143,7 +143,7 @@ function Highlights() {
 }
 
 function Shell() {
-  const { me, ready, toastMsg } = useApp()
+  const { me, ready, toastMsg, toastAction, toast } = useApp()
   if (!ready) return <div className="boot"><Spinner /></div>
   return (
     <>
@@ -171,7 +171,12 @@ function Shell() {
           <Highlights />
         </div>
       )}
-      {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
+      {toastMsg && (
+        <div className={`toast ${toastAction ? 'has-action' : ''}`} role="status">
+          <span>{toastMsg}</span>
+          {toastAction && <button onClick={() => { const a = toastAction; toast(''); a.run() }}>{toastAction.label}</button>}
+        </div>
+      )}
     </>
   )
 }

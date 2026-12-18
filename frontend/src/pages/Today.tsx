@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type ActivityItem, type Project, type Task } from '../api'
-import { Avatar, Empty, I, ProjectIcon, Spinner, TaskRow, assigneesOf, isDoneFor, useNudges } from '../components'
+import { Avatar, Empty, I, ProjectIcon, Spinner, TaskRow, assigneesOf, isDoneFor, useNudges, viewStatus } from '../components'
 import { enablePush, pushPermission } from '../push'
 import { useApp } from '../store'
 import { describeActivity, dueHeadline, dueState, isIOS, isStandalone, timeLabel } from '../util'
 
 const ONLINE_MS = 5 * 60 * 1000
+const PUSH_LATER_KEY = 'khotta.pushLater'
 
 /** Big countdown: "7:59" with ":12" quieter, or "2d 4h" with " 10m" quieter. */
 function Countdown({ iso }: { iso: string }) {
@@ -45,10 +46,18 @@ export default function Today() {
 
   async function setStatus(t: Task, status: Task['status']) {
     try {
+      const before = viewStatus(t, me?.id)
       await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { status } })
-      if (status === 'done') toast(assigneesOf(t).length > 1 ? 'Your part is done' : `Done: ${t.title}`)
+      if (status === 'done') toast(assigneesOf(t).length > 1 ? 'Your part is done' : `Done: ${t.title}`, { label: 'Undo', run: () => setStatus(t, before === 'done' ? 'todo' : before) })
       load(); refreshTeam()
     } catch (e) { toast((e as Error).message) }
+  }
+
+  // "Not now" hides the notifications card on this phone for a week.
+  const [pushLater, setPushLater] = useState(() => Number(localStorage.getItem(PUSH_LATER_KEY) || 0) > Date.now())
+  function notNow() {
+    try { localStorage.setItem(PUSH_LATER_KEY, String(Date.now() + 7 * 86400000)) } catch { /* private mode */ }
+    setPushLater(true)
   }
 
   async function turnOnPush() {
@@ -113,10 +122,16 @@ export default function Today() {
       {isIOS() && !isStandalone() && (
         <div className="card note">Open Khotta from your Home Screen so notifications and the mic work: tap Share, then “Add to Home Screen”.</div>
       )}
-      {perm === 'default' && (isStandalone() || !isIOS()) && (
-        <div className="card note">
-          <span>Turn on notifications to hear when you get a task or a deadline gets close.</span>
-          <button className="btn primary small" style={{ alignSelf: 'flex-start' }} onClick={turnOnPush}>Turn on notifications</button>
+      {perm === 'default' && (isStandalone() || !isIOS()) && !pushLater && (
+        <div className="card note push-note">
+          <span className="push-ic" aria-hidden="true"><I.bell size={20} /></span>
+          <span className="grow">
+            <span>Turn on notifications to hear when you get a task or a deadline gets close.</span>
+            <span className="push-btns">
+              <button className="btn primary small" onClick={turnOnPush}>Turn on</button>
+              <button className="btn small plain" onClick={notNow}>Not now</button>
+            </span>
+          </span>
         </div>
       )}
 
@@ -140,7 +155,10 @@ export default function Today() {
 
       {!tasks && <Spinner />}
       {tasks && tasks.length === 0 && (
-        <Empty title="Nothing on your plate">Tap the mic and talk through what’s coming up, or open a project and add a task.</Empty>
+        <Empty title="Nothing on your plate" icon={<I.check size={26} color="currentColor" />}
+          action={<Link to="/assistant" className="btn primary small">Plan with Khotta</Link>}>
+          Tap the mic and talk through what’s coming up, or open a project and add a task.
+        </Empty>
       )}
 
       {hero && hero.due_at && (

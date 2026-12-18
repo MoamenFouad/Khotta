@@ -369,8 +369,15 @@ export function SheetNav({ title, onCancel, onDone, doneDisabled }: { title: str
   )
 }
 
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className="empty"><b>{title}</b>{children}</div>
+// An empty list: an optional icon in a soft circle, a title, a line of help and an optional next step.
+export function Empty({ title, children, icon, action }: { title: string; children?: ReactNode; icon?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      {icon && <span className="empty-ic" aria-hidden="true">{icon}</span>}
+      <b>{title}</b>{children}
+      {action && <span className="empty-act">{action}</span>}
+    </div>
+  )
 }
 
 export function Spinner() {

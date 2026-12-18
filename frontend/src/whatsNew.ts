@@ -6,7 +6,7 @@
  */
 
 export type Tone = 'green' | 'coral' | 'orange' | 'purple' | 'navy' | 'blue'
-export type Art = 'classroom' | 'chat' | 'voice' | 'study' | 'look' | 'nudge' | 'github' | 'source'
+export type Art = 'classroom' | 'chat' | 'voice' | 'study' | 'look' | 'nudge' | 'github' | 'source' | 'polish'
 
 export interface Update {
   key: string
@@ -35,7 +35,7 @@ export const RELEASES: Release[] = [
   {
     id: '2026-12-18',
     range: '14 to 18 December',
-    summary: 'Your GitHub work as tasks, imported tasks that show where they came from, and a calmer dark mode.',
+    summary: 'Your GitHub work as tasks, imported tasks that show where they came from, a calmer dark mode and small fixes all over.',
     highlights: [
       {
         key: 'github', art: 'github', tone: 'navy', icon: 'github', date: '2026-12-18',
@@ -60,6 +60,14 @@ export const RELEASES: Release[] = [
         headline: 'A calmer dark mode',
         text: 'Dark mode is now near-black and soft gray, like the rest of your iPhone, with cream text and buttons. Your own chat bubbles are gray instead of bright cream, and the deadline card keeps a little navy.',
         where: 'Settings, Appearance', to: '/settings#appearance', go: 'Try dark mode',
+      },
+      {
+        key: 'polish', art: 'polish', tone: 'blue', icon: 'spark', date: '2026-12-18',
+        title: 'Undo, easier taps and small fixes',
+        short: 'Undo after ticking a task, bigger tap areas, clearer empty screens and Khotta suggestions you can see.',
+        headline: 'Ticked it by mistake? Undo',
+        text: 'Ticking a task now shows Undo for a few seconds. The circles and Settings pickers are easier to tap, empty screens tell you what to do next, Khotta’s suggestions are all visible, and new tasks start in To do.',
+        where: 'Today and every project', to: '/', go: 'Open Today',
       },
     ],
     more: [

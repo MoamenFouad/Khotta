@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type Project, type Summary } from '../api'
 import { Avatar, AvatarStack, Empty, I, ProjectIcon, Sheet, SheetNav, Spinner, uploadPhoto } from '../components'
 import { useApp } from '../store'
@@ -49,6 +49,12 @@ export default function Projects() {
   }, [archived, toast])
   useEffect(() => { load() }, [load])
 
+  // /projects?new=1 (from an empty Chats page) opens New project straight away.
+  const [params, setParams] = useSearchParams()
+  useEffect(() => {
+    if (params.get('new') === '1' && list) { openCreate(); setParams({}, { replace: true }) }
+  }, [params, list]) // eslint-disable-line react-hooks/exhaustive-deps
+
   function openCreate() {
     setName(''); setDeadline(''); setIdea(''); setPhoto(null); setColor(PROJECT_COLORS[(list?.length || 0) % PROJECT_COLORS.length])
     setMembers((team?.people || []).map((p) => p.id).filter((id) => id !== me?.id))
@@ -90,7 +96,7 @@ export default function Projects() {
 
       <div className="tiles two">
         {tiles.map((t) => (
-          <Link key={t.name} to={t.to} className={`tile ${t.dot ? 'alert' : ''}`}>
+          <Link key={t.name} to={t.to} className={`tile ${t.dot ? 'alert' : ''} ${t.num === 0 ? 'zero' : ''}`}>
             <span className="num">{t.num}</span>
             <span className="cap">{t.name}</span>
             {t.dot && <span className="coral-dot" style={{ position: 'absolute', top: 22, right: 18 }} aria-hidden="true" />}
@@ -102,7 +108,10 @@ export default function Projects() {
         <p className="lbl">{archived ? 'All projects' : 'Active'}</p>
         {!list && <Spinner />}
         {list && shown.length === 0 && (
-          <Empty title="No projects yet">Tap + to make one, or tell Khotta what it is and when it’s due.</Empty>
+          <Empty title="No projects yet" icon={<I.folder size={26} />}
+            action={<button className="btn primary small" onClick={openCreate}>New project</button>}>
+            Make one, or tell Khotta what it is and when it’s due.
+          </Empty>
         )}
         {shown.length > 0 && (
           <div className="list">

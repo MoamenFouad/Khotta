@@ -1349,3 +1349,35 @@ input.field2[type="datetime-local"] { text-align: left; }
 .wn-logo { flex: none; width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; background: var(--hero); color: #FBF5EC; }
 .wn-tag.purple { background: var(--soft-purple); color: var(--purple-text); display: inline-flex; align-items: center; gap: 3px; }
 .wn-tag.red { background: var(--soft-red); color: var(--red-text); }
+
+/* ---------- small polish (Dec 2026) ---------- */
+/* Bigger tap areas without changing the look: the task circle, the Today photo and the Settings pickers reach 44 px. */
+.check { position: relative; }
+.check::after { content: ''; position: absolute; inset: -11px; border-radius: 50%; }
+.head-photo { position: relative; }
+.head-photo::after { content: ''; position: absolute; inset: -6px; }
+.pick select { padding: 14px 0; margin: -8px 0; }
+/* Tiles with nothing in them step back, so the ones that need you stand out. */
+.tile.zero .num { opacity: .35; }
+/* Empty lists: icon, title, help and a next step. */
+.empty { align-items: center; padding: 40px 24px; }
+.empty-ic { width: 56px; height: 56px; border-radius: 50%; background: var(--fill); color: var(--label2); display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
+.empty-act { margin-top: 10px; }
+.empty-act .btn { height: 40px; padding: 0 18px; font-size: 15px; border-radius: 12px; }
+/* The notifications card: bell, text, Turn on and Not now. */
+.card.push-note { flex-direction: row; gap: 12px; align-items: flex-start; }
+.push-note .grow { display: flex; flex-direction: column; gap: 10px; }
+.push-ic { flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--fill); color: var(--label); display: flex; align-items: center; justify-content: center; }
+.push-btns { display: flex; gap: 8px; }
+.btn.plain { background: transparent; box-shadow: none; color: var(--label2); }
+/* A toast with Undo. */
+.toast.has-action { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; padding: 8px 8px 8px 16px; }
+.toast.has-action span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast.has-action button { flex: none; height: 36px; padding: 0 14px; border: 0; border-radius: 12px; background: rgba(255, 255, 255, 0.16); color: #fff; font-size: 15px; font-weight: 600; }
+/* Khotta's first screen: suggestion chips are real chips and wrap, so none are cut off. */
+.quick { flex-wrap: wrap; overflow: visible; }
+.quick button { background: var(--card); box-shadow: inset 0 0 0 1px var(--sep); color: var(--label); }
+/* What's new picture for the polish release: the Undo toast. */
+.wn-toast { align-self: center; display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 14px; border-radius: 14px; background: rgba(30, 30, 32, 0.92); color: #fff; font-size: 13px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
+.wn-toast b { padding: 6px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.16); font-weight: 600; }
+.wn-art .wn-chips { gap: 8px; }
