@@ -6,7 +6,7 @@
  */
 
 export type Tone = 'green' | 'coral' | 'orange' | 'purple' | 'navy' | 'blue'
-export type Art = 'classroom' | 'chat' | 'voice' | 'study' | 'look' | 'nudge'
+export type Art = 'classroom' | 'chat' | 'voice' | 'study' | 'look' | 'nudge' | 'github' | 'source'
 
 export interface Update {
   key: string
@@ -16,7 +16,7 @@ export interface Update {
   short?: string     // shorter text for the list on the page
   date: string       // YYYY-MM-DD it shipped
   tone: Tone
-  icon: 'doc' | 'chat' | 'mic' | 'book' | 'brush' | 'hand' | 'google' | 'people' | 'bell' | 'spark'
+  icon: 'doc' | 'chat' | 'mic' | 'book' | 'brush' | 'hand' | 'google' | 'people' | 'bell' | 'spark' | 'github' | 'tag' | 'swipe'
   where?: string     // "Find it in ..." on the slide
   to?: string        // where Try it goes
   go?: string        // the link's label on the list
@@ -32,6 +32,37 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    id: '2026-12-18',
+    range: '14 to 18 December',
+    summary: 'Your GitHub work as tasks, and imported tasks that show where they came from.',
+    highlights: [
+      {
+        key: 'github', art: 'github', tone: 'navy', icon: 'github', date: '2026-12-18',
+        title: 'GitHub issues and reviews as tasks',
+        short: 'Assigned issues, review requests and mentions land in your own GitHub project, and finish themselves.',
+        headline: 'Your GitHub, in your plan',
+        text: 'Connect GitHub once. Issues assigned to you, pull requests waiting for your review and @mentions become tasks with a notification, and they tick themselves off when they’re closed, merged or reviewed.',
+        where: 'Settings, GitHub', to: '/settings#github', go: 'Connect GitHub',
+      },
+      {
+        key: 'source', art: 'source', tone: 'green', icon: 'tag', date: '2026-12-18',
+        title: 'Imported tasks show where they’re from',
+        short: 'GitHub and Classroom tasks show the repo or class, their state, and a button to open them there.',
+        headline: 'See where a task came from',
+        text: 'GitHub and Classroom tasks now show the repo or class, Open, Merged, Missing or Turned in, who asked, and one tap to open it there.',
+        where: 'any task from GitHub or Classroom', to: '/projects', go: 'Open Projects',
+      },
+    ],
+    more: [
+      {
+        key: 'drag', tone: 'blue', icon: 'swipe', date: '2026-12-14',
+        title: 'Drag sheets down to close',
+        headline: 'Drag sheets down to close',
+        text: 'Pull a task or any sheet down and it closes, like on iPhone. Let go early and it springs back.',
+      },
+    ],
+  },
   {
     id: '2026-12-13',
     range: '6 to 13 December',

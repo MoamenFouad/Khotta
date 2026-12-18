@@ -1335,3 +1335,13 @@ input.field2[type="datetime-local"] { text-align: left; }
 .src-why span { font-size: 13px; color: var(--label3); }
 .src-labels { margin-top: -2px; }
 .src-open { height: 44px; color: var(--link); text-decoration: none; }
+
+/* What's new: GitHub and source slides */
+.wn-gh { flex: none; width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; background: #14213D; color: #FBF5EC; }
+.wn-src { display: flex; align-items: center; gap: 5px; }
+.wn-src svg { flex: none; color: var(--label3); }
+.wn-circle.on { background: var(--tint); border-color: var(--tint); color: var(--on-tint); display: flex; align-items: center; justify-content: center; }
+.wn-li b.struck { color: var(--label2); text-decoration: line-through; }
+.wn-logo { flex: none; width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; background: var(--hero); color: #FBF5EC; }
+.wn-tag.purple { background: var(--soft-purple); color: var(--purple-text); display: inline-flex; align-items: center; gap: 3px; }
+.wn-tag.red { background: var(--soft-red); color: var(--red-text); }

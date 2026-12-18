@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type Me } from './api'
 import { I } from './components'
+import { SrcIcon } from './Source'
 import { useApp } from './store'
 import { LATEST, shortDate, type Art, type Tone, type Update } from './whatsNew'
 
@@ -30,6 +31,9 @@ const ICONS: Record<Update['icon'], ReactNode> = {
   people: s(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 4 6" /></>),
   bell: s(<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4" />),
   spark: s(<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM18.5 15.5l.8 1.7 1.7.8-1.7.8-.8 1.7-.8-1.7-1.7-.8 1.7-.8.8-1.7Z" />),
+  github: SrcIcon.github(20),
+  tag: s(<><path d="M3 12.5V4a1 1 0 0 1 1-1h8.5L21 11.5 12.5 20z" /><circle cx="8" cy="8" r="1.6" /></>),
+  swipe: s(<><rect x="6" y="3" width="12" height="18" rx="3" /><path d="M12 9v6M9.5 12.5 12 15l2.5-2.5" /></>),
 }
 
 export function UpdateIcon({ u, size = 36 }: { u: Update; size?: number }) {
@@ -123,6 +127,36 @@ function Picture({ art }: { art: Art }) {
           <div className="wn-tabs" aria-hidden="true">
             <span className="lens" /><I.home size={18} /><I.grid size={18} /><I.bubble size={18} /><I.people size={18} />
           </div>
+        </div>
+      )
+    case 'github':
+      return (
+        <div className="wn-art col">
+          <div className="wn-banner">
+            <span className="wn-gh">{SrcIcon.github(20)}</span>
+            <span className="grow"><b>Review requested</b><small>Khotta #57, from @yassin</small></span>
+          </div>
+          <Down label="In your GitHub project" icon={SrcIcon.github(13)} />
+          <div className="wn-mini list">
+            <div className="wn-li"><span className="wn-circle" /><span className="grow"><b>Add Moodle calendar import</b><small className="wn-src">{SrcIcon.pr(12)}Review requested, Khotta #57</small></span></div>
+            <div className="wn-li"><span className="wn-circle on">{<I.check size={12} color="currentColor" />}</span><span className="grow"><b className="struck">Dark mode contrast</b><small className="wn-src">{SrcIcon.merged(12)}Merged on GitHub</small></span></div>
+          </div>
+        </div>
+      )
+    case 'source':
+      return (
+        <div className="wn-art col">
+          <div className="wn-mini src tilt">
+            <span className="wn-logo">{SrcIcon.github(18)}</span>
+            <span className="grow"><b>MoamenFouad/Khotta</b><small>Pull request #57</small></span>
+            <em className="wn-tag purple">{SrcIcon.merged(11)} Merged</em>
+          </div>
+          <div className="wn-mini src">
+            <span className="wn-logo">{SrcIcon.classroom(18)}</span>
+            <span className="grow"><b>Computer Networks</b><small>Question, 5 points</small></span>
+            <em className="wn-tag red">Missing</em>
+          </div>
+          <div className="wn-chips"><span className="wn-pill">Open on GitHub {SrcIcon.out(13)}</span></div>
         </div>
       )
     case 'nudge':
