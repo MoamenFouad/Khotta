@@ -1381,3 +1381,27 @@ input.field2[type="datetime-local"] { text-align: left; }
 .wn-toast { align-self: center; display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 14px; border-radius: 14px; background: rgba(30, 30, 32, 0.92); color: #fff; font-size: 13px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
 .wn-toast b { padding: 6px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.16); font-weight: 600; }
 .wn-art .wn-chips { gap: 8px; }
+/* Group chats hide the tab bar (the back button returns to Chats), so the composer sits at the bottom. */
+.group-chat { padding-bottom: calc(var(--safe-b) + 96px); }
+.gc-compose { bottom: calc(var(--safe-b) + 12px); }
+.gc-end { scroll-margin-bottom: calc(var(--safe-b) + 100px); }
+/* Launch: spinner, then a note when the server is slow; Can't reach Khotta with Try again. */
+.boot-in { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 0 32px; text-align: center; max-width: 360px; }
+.boot-in b { font-size: 17px; }
+.boot-note { margin: 0; font-size: 15px; line-height: 21px; color: var(--label2); }
+.boot-in .btn { margin-top: 8px; min-width: 160px; }
+/* Timeline names: a wider column and two lines, so "Configure OSPF in Packet Tracer" isn't "Configure ...". */
+.tl2-names { width: 140px; }
+.tl2-name { font-size: 12px; line-height: 15px; }
+.tl2-name .clamp2 { min-width: 0; }
+
+/* Task sheet: Edit says what it does (it was a ⋯ button), and Nudge gets a 44 px tap area. */
+.sv-edit { border: 0; background: var(--fill); color: var(--label); font: inherit; font-size: 15px; font-weight: 600; height: 32px; padding: 0 14px; border-radius: 16px; position: relative; }
+.sv-edit::after { content: ''; position: absolute; inset: -6px -4px; }
+.nudge { position: relative; }
+.nudge::after { content: ''; position: absolute; inset: -14px -12px; }
+.np-ph { display: flex; color: var(--label2); }
+/* What's new page: the New badge reads at 5:1 in light, and the Try it links get a taller tap area. */
+:root:not([data-theme="dark"]) .wn-new { color: #B23520; }
+.wn-go { position: relative; }
+.wn-go::after { content: ''; position: absolute; inset: -13px -8px; }

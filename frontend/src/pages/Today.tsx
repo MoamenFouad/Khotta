@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type ActivityItem, type Project, type Task } from '../api'
-import { Avatar, Empty, I, ProjectIcon, Spinner, TaskRow, assigneesOf, isDoneFor, useNudges, viewStatus } from '../components'
+import { Avatar, Empty, I, ProjectIcon, Spinner, TaskRow, LoadError, assigneesOf, isDoneFor, useNudges, useRefreshOnReturn, viewStatus } from '../components'
 import { enablePush, pushPermission } from '../push'
 import { useApp } from '../store'
 import { describeActivity, dueHeadline, dueState, isIOS, isStandalone, timeLabel } from '../util'
@@ -25,6 +25,8 @@ export default function Today() {
   const { me, team, people, toast, unread, refreshTeam } = useApp()
   const nav = useNavigate()
   const [tasks, setTasks] = useState<Task[] | null>(null)
+  const [loadErr, setLoadErr] = useState<string | null>(null)
+  const loaded = useRef(false)  // after the first load, a failed refresh is a toast, not an error screen
   const [projects, setProjects] = useState<Record<number, Project>>({})
   const [feed, setFeed] = useState<ActivityItem[]>([])
   const [perm, setPerm] = useState(pushPermission())
@@ -37,11 +39,12 @@ export default function Today() {
       ])
       setTasks(t)
       setProjects(Object.fromEntries(p.map((x) => [x.id, x])))
-      setFeed(f)
-    } catch (e) { toast((e as Error).message) }
+      setFeed(f); setLoadErr(null); loaded.current = true
+    } catch (e) { if (loaded.current) toast((e as Error).message); else setLoadErr((e as Error).message) }
   }, [toast])
 
   useEffect(() => { load() }, [load])
+  useRefreshOnReturn(load)
   useEffect(() => { const id = window.setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id) }, [])
 
   async function setStatus(t: Task, status: Task['status']) {
@@ -153,7 +156,7 @@ export default function Today() {
         </section>
       )}
 
-      {!tasks && <Spinner />}
+      {!tasks && (loadErr ? <LoadError message={loadErr} onRetry={() => { setLoadErr(null); load() }} /> : <Spinner />)}
       {tasks && tasks.length === 0 && (
         <Empty title="Nothing on your plate" icon={<I.check size={26} color="currentColor" />}
           action={<Link to="/assistant" className="btn primary small">Plan with Khotta</Link>}>

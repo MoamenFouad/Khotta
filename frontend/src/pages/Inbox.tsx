@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, type Notice } from '../api'
-import { Avatar, Empty, I, Spinner } from '../components'
+import { Avatar, Empty, I, Spinner, useRefreshOnReturn } from '../components'
 import { clearBadge } from '../push'
 import { useApp } from '../store'
 import { timeLabel } from '../util'
@@ -25,6 +25,7 @@ export default function Inbox() {
     api<{ items: Notice[] }>('/api/notifications').then((r) => setItems(r.items)).catch((e) => toast(e.message))
   }, [toast])
   useEffect(() => { load() }, [load])
+  useRefreshOnReturn(load)
 
   async function readAll() {
     try {

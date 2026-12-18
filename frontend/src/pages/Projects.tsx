@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type Project, type Summary } from '../api'
-import { Avatar, AvatarStack, Empty, I, ProjectIcon, Sheet, SheetNav, Spinner, uploadPhoto } from '../components'
+import { Avatar, AvatarStack, Empty, I, LoadError, ProjectIcon, Sheet, SheetNav, Spinner, uploadPhoto, useRefreshOnReturn } from '../components'
 import { useApp } from '../store'
 import { PROJECT_COLORS, daysLeft, dueLabel, fromLocalInput } from '../util'
 
@@ -30,6 +30,7 @@ export default function Projects() {
   const { toast, team, me } = useApp()
   const nav = useNavigate()
   const [list, setList] = useState<Project[] | null>(null)
+  const [loadErr, setLoadErr] = useState<string | null>(null)
   const [summary, setSummary] = useState<Summary | null>(null)
   const [archived, setArchived] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -44,10 +45,11 @@ export default function Projects() {
   const load = useCallback(async () => {
     try {
       const [p, s] = await Promise.all([api<Project[]>(`/api/projects${archived ? '?archived=true' : ''}`), api<Summary>('/api/team/summary')])
-      setList(p); setSummary(s)
-    } catch (e) { toast((e as Error).message) }
-  }, [archived, toast])
+      setList(p); setSummary(s); setLoadErr(null)
+    } catch (e) { setLoadErr((e as Error).message) }
+  }, [archived])
   useEffect(() => { load() }, [load])
+  useRefreshOnReturn(load)
 
   // /projects?new=1 (from an empty Chats page) opens New project straight away.
   const [params, setParams] = useSearchParams()
@@ -97,7 +99,7 @@ export default function Projects() {
       <div className="tiles two">
         {tiles.map((t) => (
           <Link key={t.name} to={t.to} className={`tile ${t.dot ? 'alert' : ''} ${t.num === 0 ? 'zero' : ''}`}>
-            <span className="num">{t.num}</span>
+            <span className="num">{summary ? t.num : '\u00a0'}</span>
             <span className="cap">{t.name}</span>
             {t.dot && <span className="coral-dot" style={{ position: 'absolute', top: 22, right: 18 }} aria-hidden="true" />}
           </Link>
@@ -106,7 +108,7 @@ export default function Projects() {
 
       <section className="section">
         <p className="lbl">{archived ? 'All projects' : 'Active'}</p>
-        {!list && <Spinner />}
+        {!list && (loadErr ? <LoadError message={loadErr} onRetry={() => { setLoadErr(null); load() }} /> : <Spinner />)}
         {list && shown.length === 0 && (
           <Empty title="No projects yet" icon={<I.folder size={26} />}
             action={<button className="btn primary small" onClick={openCreate}>New project</button>}>
@@ -142,8 +144,8 @@ export default function Projects() {
         <div className="sheet-body np">
           <label className="np-photo" aria-label="Add a photo">
             <span className="np-circle">
-              {photoUrl ? <img src={photoUrl} alt="" /> : (name.trim()[0]?.toUpperCase() || '?')}
-              <span className="edit" aria-hidden="true"><I.camera size={14} /></span>
+              {photoUrl ? <img src={photoUrl} alt="" /> : (name.trim()[0]?.toUpperCase() || <span className="np-ph" aria-hidden="true"><I.camera size={26} /></span>)}
+              {(photoUrl || name.trim()) && <span className="edit" aria-hidden="true"><I.camera size={14} /></span>}
             </span>
             <span className="s">{photo ? 'Change photo' : 'Add photo'}</span>
             <input type="file" accept="image/*" className="sr" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setPhoto(f) }} />

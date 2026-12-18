@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, type ProjectDetail, type Status, type Task, type Timeline as TimelineData } from '../api'
-import { Avatar, AvatarStack, I, ProjectIcon, Sheet, SheetNav, Spinner, TaskRow, assigneesOf, isDoneFor, uploadPhoto, viewStatus } from '../components'
+import { Avatar, AvatarStack, I, ProjectIcon, Sheet, SheetNav, Spinner, TaskRow, assigneesOf, isDoneFor, uploadPhoto, useRefreshOnReturn, viewStatus } from '../components'
 import { TaskSheet } from '../TaskSheet'
 import { Timeline } from '../Timeline'
 import { useApp } from '../store'
@@ -62,6 +62,7 @@ export default function ProjectBoard() {
     } catch (e) { toast((e as Error).message); nav('/projects') }
   }, [pid, toast, nav])
   useEffect(() => { load() }, [load])
+  useRefreshOnReturn(load)
 
   useEffect(() => {
     const tid = Number(search.get('task'))
@@ -111,6 +112,24 @@ export default function ProjectBoard() {
   const openById = (tid: number) => { const t = tasks.find((x) => x.id === tid); if (t) openTask(t) }
   async function move(t: Task, to: Status) {
     try { await api(`/api/tasks/${t.id}`, { method: 'PATCH', body: { status: to } }); load(); refreshTeam() } catch (e) { toast((e as Error).message) }
+  }
+
+  // "You added 5 tasks" instead of five "You added X" rows: one person adding tasks within 30 minutes.
+  const groupActs = (list: Act[]) => {
+    const out: { a: Act; more: Act[] }[] = []
+    for (const a of list) {
+      const last = out[out.length - 1]
+      if (last && a.action === 'task_created' && last.a.action === 'task_created' && a.user_id === last.a.user_id
+        && Math.abs(Date.parse(last.a.created_at) - Date.parse(a.created_at)) < 30 * 60000) last.more.push(a)
+      else out.push({ a, more: [] })
+    }
+    return out
+  }
+  const addedText = (a: Act, more: Act[]) => {
+    const who = a.user_id === me?.id ? 'You' : (people[a.user_id || 0]?.name || 'Someone').split(' ')[0]
+    const names = [a, ...more].map((x) => titleOf(x.task_id)).filter(Boolean)
+    const shown = names.slice(0, 2).map((n) => `“${n}”`).join(', ')
+    return `${who} added ${more.length + 1} tasks${shown ? `: ${shown}${names.length > 2 ? ` and ${names.length - 2} more` : ''}` : ''}`
   }
 
   const actText = (a: Act) => {
@@ -267,10 +286,10 @@ export default function ProjectBoard() {
         <section className="section">
           <p className="lbl">Activity</p>
           <div className="list">
-            {acts.slice(0, 5).map((a) => (
+            {groupActs(acts).slice(0, 5).map(({ a, more }) => (
               <div key={a.id} className="row" style={{ minHeight: 48, '--inset': '52px' } as React.CSSProperties}>
                 <Avatar id={a.user_id} name={people[a.user_id || 0]?.name || 'Someone'} size={24} />
-                <span className="grow" style={{ fontSize: 14, lineHeight: '19px', padding: '8px 0' }} dir="auto">{actText(a)}</span>
+                <span className="grow" style={{ fontSize: 14, lineHeight: '19px', padding: '8px 0' }} dir="auto">{more.length ? addedText(a, more) : actText(a)}</span>
                 <span className="s" style={{ flex: 'none' }}>{shortAgo(a.created_at)}</span>
               </div>
             ))}

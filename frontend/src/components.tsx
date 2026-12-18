@@ -29,6 +29,7 @@ export const I = {
   updown: ({ size = 13 }: IconProps) => sv(size, <path d="M8 9l4-4 4 4M8 15l4 4 4-4" strokeWidth="2.6" />, false, '#A39A8B'),
   close: ({ size = 18 }: IconProps) => sv(size, <path d="M6 6l12 12M18 6L6 18" strokeWidth="2.4" />),
   check: ({ size = 20, color }: IconProps) => sv(size, <path d="M5 12l5 5 9-10" strokeWidth="2.6" />, false, color),
+  cloudOff: ({ size = 26 }: IconProps) => sv(size, <><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.3 9.1 4.5 4.5 0 0 0 7 18Z" strokeWidth="1.7" /><path d="M4 4l16 16" strokeWidth="1.7" /></>),
   plus: ({ size = 22 }: IconProps) => sv(size, <path d="M12 5v14M5 12h14" strokeWidth="1.6" />),
   bell: ({ size = 22 }: IconProps) => sv(size, <path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4" strokeWidth="1.6" />),
   more: ({ size = 20 }: IconProps) => sv(size, <><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></>, true),
@@ -378,6 +379,30 @@ export function Empty({ title, children, icon, action }: { title: string; childr
       {action && <span className="empty-act">{action}</span>}
     </div>
   )
+}
+
+// A list that couldn't load: what went wrong and Try again, instead of a spinner that never stops.
+export function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <Empty title="Couldn’t load this" icon={<I.cloudOff />}
+      action={<button className="btn primary small" onClick={onRetry}>Try again</button>}>
+      {message}
+    </Empty>
+  )
+}
+
+// Reload a page's data when the app comes back to the front after a while (an iPhone keeps the
+// Home Screen app in memory for hours, and it has no pull to refresh).
+export function useRefreshOnReturn(load: () => unknown, afterMs = 30000) {
+  useEffect(() => {
+    let hiddenAt = 0
+    const on = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now()
+      else if (hiddenAt && Date.now() - hiddenAt > afterMs) load()
+    }
+    document.addEventListener('visibilitychange', on)
+    return () => document.removeEventListener('visibilitychange', on)
+  }, [load, afterMs])
 }
 
 export function Spinner() {

@@ -66,11 +66,11 @@ export default function Team() {
         <div className="tiles two">
           <div className="tile">
             <span className="num">{t.finished_week}</span>
-            <span className="cap">Tasks finished{t.on_time_pct !== null ? `, ${t.on_time_pct}% on time` : ''}</span>
+            <span className="cap">{t.finished_week === 1 ? 'Task' : 'Tasks'} finished{t.on_time_pct !== null ? `, ${t.on_time_pct}% on time` : ''}</span>
           </div>
           <div className="tile hero-tile">
             <span className="num">{t.due_week_done}<small>/{t.due_week_total}</small></span>
-            <span className="cap">Due this week, done</span>
+            <span className="cap">Done of {t.due_week_total === 1 ? 'the task' : 'the tasks'} due this week</span>
             <span className="pbar light" aria-hidden="true"><i style={{ width: `${t.due_week_total ? (t.due_week_done / t.due_week_total) * 100 : 0}%` }} /></span>
           </div>
         </div>

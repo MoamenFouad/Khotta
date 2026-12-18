@@ -36,12 +36,15 @@ export function Timeline({ projectId, projectName, version, mineOnly, onOpen }: 
     return { lo, days }
   }, [tasks, data])
 
-  // Open with today at the left edge.
+  // Open with today near the left edge, or a little earlier (up to 3 days) so late bars show.
   useEffect(() => {
     const el = scroller.current
     if (!el || !data) return
-    el.scrollLeft = Math.max(0, ((startOfDay(Date.now()) - range.lo) / DAY) * dw - 4)
-  }, [data, range.lo])
+    const today = startOfDay(Date.now())
+    const late = tasks.filter((t) => t.late && t.status !== 'done').map((t) => startOfDay(Date.parse(t.start)))
+    const from = late.length ? Math.max(today - 3 * DAY, Math.min(today, ...late)) : today
+    el.scrollLeft = Math.max(0, ((from - range.lo) / DAY) * dw - 4)
+  }, [data, range.lo, tasks])
 
   if (!data) return <Spinner />
   const x = (iso: string | number) => ((typeof iso === 'number' ? iso : Date.parse(iso)) - range.lo) / DAY * dw
@@ -75,7 +78,7 @@ export function Timeline({ projectId, projectName, version, mineOnly, onOpen }: 
               {tasks.map((t) => (
                 <button key={t.id} className="tl2-name" style={{ height: ROW }} onClick={() => onOpen(t.id)}>
                   {who(t).length > 0 && <Avatar id={who(t)[0]} name={people[who(t)[0]]?.name} size={18} />}
-                  <span className={`one-line ${t.late && t.status !== 'done' ? 'late' : ''}`} dir="auto">{t.title}</span>
+                  <span className={`clamp2 ${t.late && t.status !== 'done' ? 'late' : ''}`} dir="auto">{t.title}</span>
                 </button>
               ))}
             </div>

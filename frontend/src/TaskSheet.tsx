@@ -136,7 +136,7 @@ export function TaskSheet({ open, onClose, projectId, task, members, tasks, isAd
           <button className="grabber" onClick={onClose} aria-label="Close" />
           <div className="sv-top">
             {projectName ? <span className="sv-proj"><ProjectIcon project={{ id: projectId, name: projectName }} size={18} className="pdot" />{projectName}</span> : <span />}
-            <button className="round-btn" style={{ width: 36, height: 36 }} onClick={() => setEditing(true)} aria-label="Edit task"><I.more /></button>
+            <button className="sv-edit" onClick={() => setEditing(true)} aria-label="Edit task">Edit</button>
           </div>
           <h1 className="sv-title" dir="auto">{task.title}</h1>
           <p className="s" style={{ marginTop: 2 }}>{summary}</p>

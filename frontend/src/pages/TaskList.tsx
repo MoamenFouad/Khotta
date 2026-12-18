@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api, type Summary, type Task } from '../api'
-import { Avatar, AvatarStack, Empty, I, ProjectIcon, Spinner, TaskRow, assigneesOf, isDoneFor } from '../components'
+import { Avatar, AvatarStack, Empty, I, ProjectIcon, Spinner, TaskRow, assigneesOf, isDoneFor, useRefreshOnReturn } from '../components'
 import { useApp } from '../store'
 import { dueLabel, plural } from '../util'
 
@@ -67,6 +67,7 @@ export default function TaskList() {
     } catch (e) { toast((e as Error).message) }
   }, [view, toast])
   useEffect(() => { setTasks(null); setProject(null); load() }, [load])
+  useRefreshOnReturn(load)
 
   async function patch(t: ListTask, body: Record<string, unknown>, said?: string) {
     setBusy(t.id)

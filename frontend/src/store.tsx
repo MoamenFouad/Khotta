@@ -14,6 +14,8 @@ interface Ctx {
   toast: (msg: string, action?: ToastAction) => void
   toastMsg: string | null
   toastAction: ToastAction | null
+  bootError: string | null    // signed in, but Khotta couldn't be reached at launch
+  retryBoot: () => void
   unread: number
   chatUnread: number          // unread group chat messages, for the Chats tab
   refreshUnread: () => Promise<void>
@@ -40,11 +42,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTeam(null)
   }, [])
 
+  // At launch: a failed /me that isn't a sign-out (no connection, or the server still waking up)
+  // keeps the person signed in and shows Try again, instead of the sign-in screen.
+  const [bootError, setBootError] = useState<string | null>(null)
+  const boot = useCallback(() => {
+    if (!token.get()) { setReady(true); return }
+    setReady(false); setBootError(null)
+    api<Me>('/api/auth/me').then(setMe)
+      .catch((e) => { if (token.get()) setBootError((e as Error).message) })
+      .finally(() => setReady(true))
+  }, [])
   useEffect(() => {
     setUnauthorizedHandler(() => setMe(null))
-    if (!token.get()) { setReady(true); return }
-    api<Me>('/api/auth/me').then(setMe).catch(() => {}).finally(() => setReady(true))
-  }, [])
+    boot()
+  }, [boot])
 
   const refreshTeam = useCallback(async () => {
     try { setTeam(await api<Team>('/api/team')) } catch { /* shown elsewhere */ }
@@ -88,7 +99,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   return (
     <AppCtx.Provider value={{
-      me, ready, team, people, toast, toastMsg, toastAction, unread, chatUnread, refreshUnread, refreshTeam, setMe,
+      me, ready, team, people, toast, toastMsg, toastAction, bootError, retryBoot: boot, unread, chatUnread, refreshUnread, refreshTeam, setMe,
       signIn: (t, m) => { token.set(t); setMe(m) },
       signOut,
     }}>

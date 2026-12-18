@@ -42,7 +42,8 @@ function TabBar() {
     { to: '/team', label: 'Team', on: is('/team'), icon: () => <I.people /> },
   ]
   const idx = Math.max(0, tabs.findIndex((t) => t.on))
-  const hidden = loc.pathname.startsWith('/assistant')
+  // Inside a conversation (Khotta or a group chat) the tab bar steps aside so the messages get the room, like Messages and WhatsApp.
+  const hidden = loc.pathname.startsWith('/assistant') || /^\/chats\/\d+$/.test(loc.pathname)
 
   // The lens sits on the current tab whenever nobody is dragging it.
   useEffect(() => {
@@ -142,9 +143,38 @@ function Highlights() {
   return <WhatsNewSlides />
 }
 
+// Launch screen: a spinner, and after a few seconds a word about Render waking up (it sleeps when idle).
+function Boot() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => { const t = window.setTimeout(() => setSlow(true), 3000); return () => clearTimeout(t) }, [])
+  return (
+    <div className="boot">
+      <div className="boot-in">
+        <Spinner />
+        {slow && <p className="boot-note">Waking Khotta up. This can take up to a minute the first time today.</p>}
+      </div>
+    </div>
+  )
+}
+
+function Offline() {
+  const { bootError, retryBoot } = useApp()
+  return (
+    <div className="boot">
+      <div className="boot-in">
+        <span className="empty-ic" aria-hidden="true"><I.cloudOff /></span>
+        <b>Can’t reach Khotta</b>
+        <p className="boot-note">{bootError?.startsWith('No connection') ? bootError : 'Khotta’s server didn’t answer.'} You’re still signed in.</p>
+        <button className="btn primary" onClick={retryBoot}>Try again</button>
+      </div>
+    </div>
+  )
+}
+
 function Shell() {
-  const { me, ready, toastMsg, toastAction, toast } = useApp()
-  if (!ready) return <div className="boot"><Spinner /></div>
+  const { me, ready, toastMsg, toastAction, toast, bootError } = useApp()
+  if (!ready) return <Boot />
+  if (!me && bootError) return <Offline />
   return (
     <>
       {!me ? <Login /> : (
