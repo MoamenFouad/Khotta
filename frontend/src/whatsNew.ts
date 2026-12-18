@@ -72,6 +72,19 @@ export const RELEASES: Release[] = [
     ],
     more: [
       {
+        key: 'offline', tone: 'orange', icon: 'spark', date: '2026-12-18',
+        title: 'Better on a bad connection',
+        headline: 'Better on a bad connection',
+        text: 'If Khotta can’t be reached when you open it, you stay signed in and get Try again instead of the sign-in screen. A slow start tells you it’s waking up, lists that fail to load offer Try again, and every screen refreshes when you come back to the app.',
+      },
+      {
+        key: 'chatroom', tone: 'green', icon: 'chat', date: '2026-12-18',
+        title: 'More room in group chats, and tidier screens',
+        headline: 'More room in group chats',
+        text: 'The tab bar steps aside inside a group chat, like in the Khotta chat. Timeline names show in full, late tasks are in view, the task sheet has an Edit button, and Activity groups “You added 5 tasks” into one row.',
+        to: '/chats', go: 'Open Chats',
+      },
+      {
         key: 'drag', tone: 'blue', icon: 'swipe', date: '2026-12-14',
         title: 'Drag sheets down to close',
         headline: 'Drag sheets down to close',

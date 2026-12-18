@@ -2287,3 +2287,32 @@ def test_undo_after_ticking_puts_the_task_back(c, team):
     assert x["status"] == "done" and sorted(x["done_ids"]) == sorted([mo["id"], ya["id"]])
     y = c.patch(f"/api/tasks/{s['id']}", headers=H(mo["token"]), json={"status": "in_progress"}).json()
     assert y["status"] == "in_progress" and y["done_ids"] == [ya["id"]]
+
+
+def test_what_the_polished_screens_rely_on(c, team):
+    """Round 2 polish reads these API shapes: Activity grouping, the timeline's late bars, and launch errors."""
+    mo, ya = team["Mo"], team["Yassin"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Polish 2", "member_ids": [ya["id"]]}).json()["id"]
+    late = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+                  json={"title": "Fix subnet table", "assignee_ids": [mo["id"]], "estimate_hours": 2,
+                        "due_at": (utcnow() - timedelta(hours=20)).isoformat() + "Z"}).json()
+    for title in ("Configure OSPF", "Record the demo video"):
+        c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+               json={"title": title, "assignee_ids": [ya["id"]], "estimate_hours": 2,
+                     "due_at": (utcnow() + timedelta(days=2)).isoformat() + "Z"})
+    # Activity: newest first, each "added" row has who, which task and when, so the app can group a run of them
+    acts = c.get(f"/api/projects/{pid}/activity", headers=H(mo["token"])).json()
+    added = [a for a in acts if a["action"] == "task_created"]
+    assert len(added) == 3 and all(a["user_id"] == mo["id"] and a["task_id"] and a["created_at"] for a in added)
+    assert [a["created_at"] for a in acts] == sorted((a["created_at"] for a in acts), reverse=True)
+    # Timeline: a late open task is flagged and starts before now, so the chart opens far enough back to show it
+    tl = c.get(f"/api/projects/{pid}/timeline", headers=H(mo["token"])).json()
+    row = next(t for t in tl["tasks"] if t["id"] == late["id"])
+    assert row["late"] is True and row["status"] != "done"
+    assert datetime.fromisoformat(row["start"].replace("Z", "")) < utcnow()
+    # Launch: only a refused token is 401 (the app signs out); the app keeps you signed in on anything else
+    assert c.get("/api/auth/me", headers=H("not-a-token")).status_code == 401
+    assert c.get("/api/auth/me", headers=H(mo["token"])).status_code == 200
+    # Team tiles: counts the "1 task finished" and "Done of the tasks due this week" wording uses
+    team_t = c.get("/api/team/summary", headers=H(mo["token"])).json()["team"]
+    assert {"finished_week", "due_week_done", "due_week_total", "on_time_pct"} <= set(team_t)

@@ -144,11 +144,18 @@ frontend/src/
   stage the task had). Empty lists use `Empty` with an icon and one next step (Plan with Khotta, New
   project; `/projects?new=1` opens New project). Projects tiles with 0 fade. The Today notifications
   card has Not now, which hides it on that phone for 7 days (localStorage `khotta.pushLater`). A new
-  task starts in To do, except from a Board column, which uses that column. Today: Happening now (teammates' activity in the last day), the countdown card for
+  task starts in To do, except from a Board column, which uses that column. Launch (`Shell` in
+  `App.tsx`, `boot` in `store.tsx`): a spinner, then after 3 s "Waking Khotta up" (Render free sleeps);
+  if `/api/auth/me` fails with anything but 401 the person stays signed in and sees "Can't reach Khotta"
+  with Try again (`bootError`, `retryBoot`), never the sign-in screen. Lists that fail to load show
+  `LoadError` with Try again; Today, Projects, the project page, task lists and Notifications reload when
+  the app comes back to the front after 30 s (`useRefreshOnReturn`). The tab bar hides in the Khotta chat
+  and in group chats (`/chats/:id`). The timeline's name column is 140 px with two lines, and it opens up
+  to 3 days back when a task is late. Project Activity groups one person's "added" rows within 30 minutes. Today: Happening now (teammates' activity in the last day), the countdown card for
   your next task with everyone's part, then the rest. The project page reads the timeline for its
   "On track, finishes Wed, 1 day early" card. Projects rows use `late_count` from the API.
   The task sheet opens as a view (title, one-line summary, stage switch, everyone's part,
-  steps, comments, and Mark my part done / Close for everyone at the bottom); the ⋯ button opens
+  steps, comments, and Mark my part done / Close for everyone at the bottom); the Edit button opens
   the edit form. Sheets use Cancel and Save text buttons. Every sheet (`Sheet` in `components.tsx`)
   closes like an iPhone sheet: drag it down and it follows the finger, the backdrop lightens
   (`--shade`), and it closes past a third of its height (at most 200 px) or on a flick, otherwise it
