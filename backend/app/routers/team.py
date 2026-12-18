@@ -61,7 +61,7 @@ RANK = {"urgent": 0, "high": 1, "medium": 2, "low": 3}
 
 
 def _my_views(db: Session, user: User, all_tasks: list[Task] | None = None) -> dict[str, list[Task]]:
-    """The task lists behind the Projects tiles. Counts and pages both come from here, so they match.
+    """The task lists behind the chips on Today. Counts and pages both come from here, so they match.
 
     "Open for me" means I still have work on it: on a shared task, my own part isn't done."""
     now = utcnow()
@@ -89,7 +89,7 @@ def _my_views(db: Session, user: User, all_tasks: list[Task] | None = None) -> d
 
 @router.get("/tasks/{view}")
 def task_view(view: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """One of the Projects tiles as a page: today, overdue, mine or review."""
+    """One of the Today chips as a page: today, overdue, mine or review."""
     if view not in ("today", "overdue", "mine", "review"):
         raise HTTPException(404, "Unknown list")
     views = _my_views(db, user)
@@ -108,7 +108,7 @@ def task_view(view: str, user: User = Depends(current_user), db: Session = Depen
 
 @router.get("/summary")
 def summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """Numbers for the Today rings, Projects tiles and Team stats."""
+    """Numbers for the Today chips and Team stats."""
     wid = workspace_id_for(db, user)
     now = utcnow()
     tz = user.timezone

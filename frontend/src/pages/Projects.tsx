@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { api, type Project, type Summary } from '../api'
+import { api, type Project } from '../api'
 import { Avatar, AvatarStack, Empty, I, LoadError, ProjectIcon, Sheet, SheetNav, Spinner, uploadPhoto, useRefreshOnReturn } from '../components'
 import { useApp } from '../store'
 import { PROJECT_COLORS, daysLeft, dueLabel, fromLocalInput } from '../util'
@@ -31,7 +31,6 @@ export default function Projects() {
   const nav = useNavigate()
   const [list, setList] = useState<Project[] | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
-  const [summary, setSummary] = useState<Summary | null>(null)
   const [archived, setArchived] = useState(false)
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
@@ -44,8 +43,7 @@ export default function Projects() {
 
   const load = useCallback(async () => {
     try {
-      const [p, s] = await Promise.all([api<Project[]>(`/api/projects${archived ? '?archived=true' : ''}`), api<Summary>('/api/team/summary')])
-      setList(p); setSummary(s); setLoadErr(null)
+      setList(await api<Project[]>(`/api/projects${archived ? '?archived=true' : ''}`)); setLoadErr(null)
     } catch (e) { setLoadErr((e as Error).message) }
   }, [archived])
   useEffect(() => { load() }, [load])
@@ -80,30 +78,12 @@ export default function Projects() {
   }
 
   const shown = (list || []).filter((p) => (archived || p.status === 'active'))
-  const my = summary?.my
-
-  const tiles = [
-    { name: 'Due today', num: my?.due_today ?? 0, to: '/tasks/today', dot: false },
-    { name: 'Overdue', num: my?.overdue ?? 0, to: '/tasks/overdue', dot: (my?.overdue ?? 0) > 0 },
-    { name: 'Assigned to me', num: my?.open ?? 0, to: '/tasks/mine', dot: false },
-    { name: 'Needs review', num: summary?.team.review_waiting ?? 0, to: '/tasks/review', dot: (summary?.team.review_waiting ?? 0) > 0 },
-  ]
 
   return (
     <main className="page">
       <div className="page-head" style={{ marginTop: 8, alignItems: 'center' }}>
         <h1 className="large-title">Projects</h1>
         <button className="round-btn" onClick={openCreate} aria-label="New project"><I.plus /></button>
-      </div>
-
-      <div className="tiles two">
-        {tiles.map((t) => (
-          <Link key={t.name} to={t.to} className={`tile ${t.dot ? 'alert' : ''} ${t.num === 0 ? 'zero' : ''}`}>
-            <span className="num">{summary ? t.num : '\u00a0'}</span>
-            <span className="cap">{t.name}</span>
-            {t.dot && <span className="coral-dot" style={{ position: 'absolute', top: 22, right: 18 }} aria-hidden="true" />}
-          </Link>
-        ))}
       </div>
 
       <section className="section">

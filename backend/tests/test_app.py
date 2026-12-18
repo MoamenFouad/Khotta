@@ -2316,3 +2316,65 @@ def test_what_the_polished_screens_rely_on(c, team):
     # Team tiles: counts the "1 task finished" and "Done of the tasks due this week" wording uses
     team_t = c.get("/api/team/summary", headers=H(mo["token"])).json()["team"]
     assert {"finished_week", "due_week_done", "due_week_total", "on_time_pct"} <= set(team_t)
+
+
+def test_today_holds_your_lists_and_quick_add(c, team):
+    """Today shows your lists as chips (they were tiles on Projects) and + adds a task to any project you're in.
+    The chips' numbers and the pages they open must agree, and Chat on a project page shows its unread count."""
+    import re
+    from pathlib import Path
+
+    mo, ya, no = team["Mo"], team["Yassin"], team["Nour"]
+    pid = c.post("/api/projects", headers=H(mo["token"]), json={"name": "Networks", "member_ids": [ya["id"]]}).json()["id"]
+    # Quick add: title, project, 11:59 PM on the day picked, assigned to you
+    due = (utcnow() + timedelta(days=7)).replace(hour=21, minute=59, second=0, microsecond=0).isoformat() + "Z"
+    t = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+               json={"title": "Write the routing section", "assignee_ids": [mo["id"]], "due_at": due})
+    assert t.status_code == 200, t.text
+    t = t.json()
+    assert t["status"] == "todo" and t["assignee_ids"] == [mo["id"]] and t["due_at"].startswith(due[:16])
+    # No date is fine too
+    nodate = c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+                    json={"title": "Read the lab sheet", "assignee_ids": [mo["id"]], "due_at": None}).json()
+    assert nodate["due_at"] is None
+    # Someone outside the project can't add to it
+    assert c.post(f"/api/projects/{pid}/tasks", headers=H(no["token"]), json={"title": "Sneak in"}).status_code in (403, 404)
+
+    # An overdue task and one in review, so every chip has something
+    c.post(f"/api/projects/{pid}/tasks", headers=H(mo["token"]),
+           json={"title": "Fix subnet table", "assignee_ids": [mo["id"]], "due_at": (utcnow() - timedelta(hours=5)).isoformat() + "Z"})
+    c.post(f"/api/projects/{pid}/tasks", headers=H(ya["token"]),
+           json={"title": "Record the demo", "assignee_ids": [ya["id"]], "status": "review"})
+    s = c.get("/api/team/summary", headers=H(mo["token"])).json()
+    for chip, view in (("open", "mine"), ("overdue", "overdue"), ("due_today", "today")):
+        assert s["my"][chip] == len(c.get(f"/api/team/tasks/{view}", headers=H(mo["token"])).json()["tasks"])
+    assert s["team"]["review_waiting"] == len(c.get("/api/team/tasks/review", headers=H(mo["token"])).json()["tasks"]) >= 1
+    mine = [x["title"] for x in c.get("/api/team/tasks/mine", headers=H(mo["token"])).json()["tasks"]]
+    assert {"Write the routing section", "Read the lab sheet", "Fix subnet table"} <= set(mine)
+    assert "Fix subnet table" in [x["title"] for x in c.get("/api/team/tasks/overdue", headers=H(mo["token"])).json()["tasks"]]
+
+    # Chat row: the project's unread count for me
+    c.post(f"/api/projects/{pid}/chat", headers=H(ya["token"]), json={"body": "who's taking the report?"})
+    row = next(x for x in c.get("/api/chats", headers=H(mo["token"])).json() if x["project_id"] == pid)
+    assert row["unread"] == 1
+
+    # The app: Today links the lists and has +, Projects no longer has the tiles, the project switch only changes the view
+    src = Path(__file__).resolve().parents[2] / "frontend" / "src"
+    today = (src / "pages" / "Today.tsx").read_text(encoding="utf-8")
+    for to in ("/tasks/overdue", "/tasks/today", "/tasks/review", "/tasks/mine"):
+        assert f'to="{to}"' in today
+    assert 'aria-label="New task"' in today and "<QuickAdd" in today
+    assert 'to="/settings"' not in today  # Settings is behind your photo (Profile has the gear)
+    assert 'to="/settings"' in (src / "pages" / "Profile.tsx").read_text(encoding="utf-8")
+    projects = (src / "pages" / "Projects.tsx").read_text(encoding="utf-8")
+    assert "/api/team/summary" not in projects and "tiles" not in projects
+    board = (src / "pages" / "ProjectBoard.tsx").read_text(encoding="utf-8")
+    assert "type View = 'list' | 'board' | 'timeline'" in board
+    assert re.search(r'className="proj-link" onClick=\{\(\) => nav\(`/chats/\$\{pid\}`\)\}', board)
+    quick = (src / "QuickAdd.tsx").read_text(encoding="utf-8")
+    assert "/api/projects/${pid}/tasks" in quick and "assignee_ids: me ? [me.id] : []" in quick
+    assert "d.setHours(23, 59, 0, 0)" in quick
+    # It ships with a What's new slide
+    ts = (src / "whatsNew.ts").read_text(encoding="utf-8")
+    assert "key: 'today', art: 'today'" in ts
+    assert "case 'today':" in (src / "WhatsNew.tsx").read_text(encoding="utf-8")

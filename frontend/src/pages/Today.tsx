@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, type ActivityItem, type Project, type Task } from '../api'
+import { api, type ActivityItem, type Project, type Summary, type Task } from '../api'
+import { QuickAdd } from '../QuickAdd'
 import { Avatar, Empty, I, ProjectIcon, Spinner, TaskRow, LoadError, assigneesOf, isDoneFor, useNudges, useRefreshOnReturn, viewStatus } from '../components'
 import { enablePush, pushPermission } from '../push'
 import { useApp } from '../store'
@@ -26,6 +27,8 @@ export default function Today() {
   const nav = useNavigate()
   const [tasks, setTasks] = useState<Task[] | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
+  const [summary, setSummary] = useState<Summary | null>(null)
+  const [adding, setAdding] = useState(false)
   const loaded = useRef(false)  // after the first load, a failed refresh is a toast, not an error screen
   const [projects, setProjects] = useState<Record<number, Project>>({})
   const [feed, setFeed] = useState<ActivityItem[]>([])
@@ -40,6 +43,7 @@ export default function Today() {
       setTasks(t)
       setProjects(Object.fromEntries(p.map((x) => [x.id, x])))
       setFeed(f); setLoadErr(null); loaded.current = true
+      api<Summary>('/api/team/summary').then(setSummary).catch(() => {})
     } catch (e) { if (loaded.current) toast((e as Error).message); else setLoadErr((e as Error).message) }
   }, [toast])
 
@@ -108,7 +112,7 @@ export default function Today() {
             <Link to="/inbox" className="round-btn" aria-label={unread ? `Notifications, ${unread} new` : 'Notifications'}>
               <I.bell />{unread > 0 && <span className="dot-badge" />}
             </Link>
-            <Link to="/settings" className="round-btn" aria-label="Settings"><I.gear size={22} /></Link>
+            <button className="round-btn" onClick={() => setAdding(true)} aria-label="New task"><I.plus /></button>
             <Link to="/profile" aria-label="Your profile" className="head-photo"><Avatar id={me?.id} name={me?.name} size={32} /></Link>
           </span>
         </div>
@@ -138,29 +142,21 @@ export default function Today() {
         </div>
       )}
 
-      {happening.length > 0 && (
-        <section className="section">
-          <p className="lbl livedot">Happening now</p>
-          <div className="list sky">
-            {happening.map((a) => (
-              <button key={a.id} className="row" style={{ minHeight: 56, '--inset': '60px' } as React.CSSProperties}
-                onClick={() => nav(a.task_id ? `/projects/${a.project_id}?task=${a.task_id}` : `/projects/${a.project_id}`)}>
-                <span className={online(a.user_id!) ? 'av-on' : undefined}><Avatar id={a.user_id} name={a.user_name} size={32} /></span>
-                <span className="grow">
-                  <span className="t one-line" dir="auto">{happeningTitle(a)}</span>
-                  <span className="s one-line" dir="auto">{a.task_title || a.project_name}, {timeLabel(new Date(a.created_at))}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
+      {/* Your lists, one tap away (they were tiles on Projects). Counts come from the same place as the pages. */}
+      {summary && (summary.my.open + summary.team.review_waiting) > 0 && (
+        <nav className="sum-chips" aria-label="Your lists">
+          {summary.my.overdue > 0 && <Link to="/tasks/overdue" className="sum-chip late"><b>{summary.my.overdue}</b> overdue</Link>}
+          {summary.my.due_today > 0 && <Link to="/tasks/today" className="sum-chip"><b>{summary.my.due_today}</b> due today</Link>}
+          {summary.team.review_waiting > 0 && <Link to="/tasks/review" className="sum-chip"><b>{summary.team.review_waiting}</b> to review</Link>}
+          <Link to="/tasks/mine" className="sum-chip"><b>{summary.my.open}</b> mine</Link>
+        </nav>
       )}
 
       {!tasks && (loadErr ? <LoadError message={loadErr} onRetry={() => { setLoadErr(null); load() }} /> : <Spinner />)}
       {tasks && tasks.length === 0 && (
         <Empty title="Nothing on your plate" icon={<I.check size={26} color="currentColor" />}
           action={<Link to="/assistant" className="btn primary small">Plan with Khotta</Link>}>
-          Tap the mic and talk through what’s coming up, or open a project and add a task.
+          Tap the mic and talk through what’s coming up, or tap + to add a task.
         </Empty>
       )}
 
@@ -211,6 +207,26 @@ export default function Today() {
           </div>
         </section>
       ))}
+
+      {happening.length > 0 && (
+        <section className="section">
+          <p className="lbl livedot">Happening now</p>
+          <div className="list sky">
+            {happening.map((a) => (
+              <button key={a.id} className="row" style={{ minHeight: 56, '--inset': '60px' } as React.CSSProperties}
+                onClick={() => nav(a.task_id ? `/projects/${a.project_id}?task=${a.task_id}` : `/projects/${a.project_id}`)}>
+                <span className={online(a.user_id!) ? 'av-on' : undefined}><Avatar id={a.user_id} name={a.user_name} size={32} /></span>
+                <span className="grow">
+                  <span className="t one-line" dir="auto">{happeningTitle(a)}</span>
+                  <span className="s one-line" dir="auto">{a.task_title || a.project_name}, {timeLabel(new Date(a.created_at))}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <QuickAdd open={adding} onClose={() => setAdding(false)} projects={Object.values(projects)} onAdded={() => { load(); refreshTeam() }} />
     </main>
   )
 }

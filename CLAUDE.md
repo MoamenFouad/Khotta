@@ -84,7 +84,8 @@ backend/app/
 backend/tests/test_app.py   all backend tests (pytest)
 frontend/src/
   pages/           Today, Projects, ProjectBoard, Study, Chats, GroupChat, ChatInfo, Team, Assistant, Inbox, Profile, Settings, Login,
-                   TaskList (/tasks/today|overdue|mine|review: the Projects tiles as pages)
+                   TaskList (/tasks/today|overdue|mine|review: the Today chips as pages)
+  QuickAdd.tsx     + on Today: new task with title, project and day
   TaskSheet.tsx    a task: view (progress, steps, comments) and the edit form (people, dates, deps)
   Timeline.tsx     Gantt view with dependencies and critical path
   components.tsx   shared UI: TaskRow, Avatar, AvatarStack, assigneesOf, Sheet
@@ -126,8 +127,8 @@ frontend/src/
   for Khotta. Like iOS, press anywhere on it and the lens jumps under the finger and swells; drag
   and it follows, stretching with speed; release springs it onto the nearest tab and opens it
   (pointer events with capture in `TabBar`, `.pressing` and `.dragging` classes; the highlighted
-  tab uses `.lit`, because NavLink adds its own `.active`). Taps and the keyboard still work. Today's title row has the bell (Notifications), a gear (Settings) and your photo
-  (Profile). Profile and Settings are separate pages: Profile (`pages/Profile.tsx`) is your photo,
+  tab uses `.lit`, because NavLink adds its own `.active`). Taps and the keyboard still work. Today's title row has the bell (Notifications), + (quick add) and your photo
+  (Profile); Settings is the gear on Profile. Profile and Settings are separate pages: Profile (`pages/Profile.tsx`) is your photo,
   name, stats (`GET /api/auth/me/stats`), your projects, Change password
   (`POST /api/auth/me/password`, needs the current one unless the account has none yet) and Sign out; Settings is Khotta,
   notifications, appearance, roasts and the AI connector, with a row that opens Profile. Chats (`pages/Chats.tsx`) lists
@@ -142,7 +143,7 @@ frontend/src/
   Today photo and the Settings `.pick` selects get invisible padding. Ticking a task on Today or a
   project shows "Done: X" with Undo (`toast(msg, { label, run })` in `store.tsx`; Undo sends back the
   stage the task had). Empty lists use `Empty` with an icon and one next step (Plan with Khotta, New
-  project; `/projects?new=1` opens New project). Projects tiles with 0 fade. The Today notifications
+  project; `/projects?new=1` opens New project). The Today notifications
   card has Not now, which hides it on that phone for 7 days (localStorage `khotta.pushLater`). A new
   task starts in To do, except from a Board column, which uses that column. Launch (`Shell` in
   `App.tsx`, `boot` in `store.tsx`): a spinner, then after 3 s "Waking Khotta up" (Render free sleeps);
@@ -151,8 +152,11 @@ frontend/src/
   `LoadError` with Try again; Today, Projects, the project page, task lists and Notifications reload when
   the app comes back to the front after 30 s (`useRefreshOnReturn`). The tab bar hides in the Khotta chat
   and in group chats (`/chats/:id`). The timeline's name column is 140 px with two lines, and it opens up
-  to 3 days back when a task is late. Project Activity groups one person's "added" rows within 30 minutes. Today: Happening now (teammates' activity in the last day), the countdown card for
-  your next task with everyone's part, then the rest. The project page reads the timeline for its
+  to 3 days back when a task is late. Project Activity groups one person's "added" rows within 30 minutes. Today is everything that's yours: the list chips, the countdown card for
+  your next task with everyone's part, the rest grouped by when, then Happening now (teammates' activity in
+  the last day). Projects is only the project list. The project page has Chat (with its unread count from
+  `GET /api/chats`) and Study as two rows under the people, and its switch is only List, Board and Timeline
+  (Apple: a segmented control selects a view, it doesn't navigate). Task titles are 16 px. The project page reads the timeline for its
   "On track, finishes Wed, 1 day early" card. Projects rows use `late_count` from the API.
   The task sheet opens as a view (title, one-line summary, stage switch, everyone's part,
   steps, comments, and Mark my part done / Close for everyone at the bottom); the Edit button opens
@@ -206,7 +210,7 @@ frontend/src/
   in the project approves them (`/api/chat-actions/{id}/approve`, run with the approver's own
   permissions). Catch-up sends it the messages the asker hadn't read. If the AI fails, the person's
   message stays and the app shows the error; nothing is posted for Khotta. Find a time is "Soon".
-- **Study.** `/projects/:id/study` (Study in the project's view switch, and the book icon in its
+- **Study.** `/projects/:id/study` (the Study row on the project page, and the book icon in its
   chat). Anyone in the project adds slides (`POST /api/projects/{id}/study/materials`: PDF up to 400
   pages, .pptx, .docx, text), or a file from the chat (`.../materials/from-chat/{mid}`). `study.py`
   splits them by page or slide into `material_chunks` and searches with BM25 (cached per project).
@@ -302,10 +306,14 @@ frontend/src/
   for everyone with `for_everyone: true`; someone not on the task who isn't an admin gets 403. The
   frontend shows each person their own view with `viewStatus` / `isDoneFor` in `components.tsx`,
   and the task sheet has a Progress section. API task fields: `done_ids`, `parts`.
-- **Projects tiles.** Due Today, Overdue, Assigned to Me and Needs Review each open a page
-  (`pages/TaskList.tsx`, `GET /api/team/tasks/{view}`). Counts in `/api/team/summary` and the pages
+- **Your lists on Today.** Chips under the date (overdue, due today, to review, mine; only the ones with
+  something in them, mine always) each open a page (`pages/TaskList.tsx`, `GET /api/team/tasks/{view}`,
+  back goes to Today). They were tiles on Projects until 19 Dec 2026. Counts in `/api/team/summary` and the pages
   both come from `routers/team.py::_my_views`, so they always match, and both use per-person done.
   Needs Review is tasks in Review in projects where you're admin: Approve or Send Back.
+- **Quick add.** + on Today opens `QuickAdd.tsx`: a title, one of your active projects (the last one used is
+  remembered in localStorage `khotta.lastProject`) and Today, Tomorrow, Next week (same weekday) or No date,
+  due 11:59 PM local, assigned to you, through `POST /api/projects/{id}/tasks`. The toast offers Open.
 - **Photos.** Your own photo: `PUT/DELETE /api/auth/me/photo`. A project's photo, anyone in the
   project: `PUT/DELETE /api/projects/{id}/photo` (a 1200x600 cover for the project page and a
   256 px square for lists). The phone shrinks a photo to 1600 px before sending

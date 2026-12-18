@@ -113,7 +113,7 @@ export default function TaskList() {
   return (
     <main className="page">
       <div className="top-actions">
-        <button className="pill-back" onClick={() => nav('/projects')} aria-label="Back to Projects"><I.back /><span>Projects</span></button>
+        <button className="pill-back" onClick={() => nav('/')} aria-label="Back to Today"><I.back /><span>Today</span></button>
       </div>
       <div>
         <h1 className="large-title">{page.title}</h1>

@@ -170,6 +170,20 @@ function Picture({ art }: { art: Art }) {
           <div className="wn-chips"><span className="wn-pill">Who’s free tomorrow?</span><span className="wn-pill">Plan my week</span></div>
         </div>
       )
+    case 'today':
+      return (
+        <div className="wn-art col">
+          <div className="wn-mini wn-todayhead">
+            <span className="grow"><b className="wn-big">Today</b><small>Friday 19 December</small></span>
+            <span className="wn-plus" aria-hidden="true"><I.plus size={16} /></span>
+          </div>
+          <div className="wn-sumchips" aria-hidden="true"><span className="late"><b>1</b> overdue</span><span><b>2</b> due today</span><span><b>7</b> mine</span></div>
+          <div className="wn-mini list">
+            <div className="wn-li"><span className="wn-circle" /><span className="grow"><b>Write the routing section</b><small>Networks project · Tonight</small></span></div>
+            <div className="wn-li foot"><span className="grow"><small>New task in Embedded lab 4, due tomorrow</small></span><span className="wn-btn">Save</span></div>
+          </div>
+        </div>
+      )
     case 'nudge':
       return (
         <div className="wn-art col">

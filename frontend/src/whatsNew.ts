@@ -6,7 +6,7 @@
  */
 
 export type Tone = 'green' | 'coral' | 'orange' | 'purple' | 'navy' | 'blue'
-export type Art = 'classroom' | 'chat' | 'voice' | 'study' | 'look' | 'nudge' | 'github' | 'source' | 'polish'
+export type Art = 'classroom' | 'chat' | 'voice' | 'study' | 'look' | 'nudge' | 'github' | 'source' | 'polish' | 'today'
 
 export interface Update {
   key: string
@@ -33,9 +33,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-19',
+    range: '19 December',
+    summary: 'Today is now your whole day with a quick way to add a task, Projects is just your projects, Undo after ticking, and fixes for slow connections.',
+    highlights: [
+      {
+        key: 'today', art: 'today', tone: 'coral', icon: 'spark', date: '2026-12-19',
+        title: 'Today is your day, and + adds a task',
+        short: 'Overdue, due today, to review and all your tasks sit under Today, and + adds a task to any project.',
+        headline: 'Everything that’s yours, on Today',
+        text: 'Your overdue, due today, to review and all your tasks are one tap away under the date. Tap + to add a task to any project in a few seconds. Projects now shows just your projects, and Settings lives behind your photo.',
+        where: 'Today', to: '/', go: 'Open Today',
+      },
+      {
+        key: 'polish', art: 'polish', tone: 'blue', icon: 'spark', date: '2026-12-19',
+        title: 'Undo, easier taps and small fixes',
+        short: 'Undo after ticking a task, bigger tap areas, clearer empty screens and Khotta suggestions you can see.',
+        headline: 'Ticked it by mistake? Undo',
+        text: 'Ticking a task now shows Undo for a few seconds. The circles and Settings pickers are easier to tap, empty screens tell you what to do next, Khotta’s suggestions are all visible, and new tasks start in To do.',
+        where: 'Today and every project', to: '/', go: 'Open Today',
+      },
+    ],
+    more: [
+      {
+        key: 'projectpage', tone: 'navy', icon: 'chat', date: '2026-12-19',
+        title: 'Chat and Study on every project',
+        headline: 'Chat and Study on every project',
+        text: 'A project’s Chat and Study now sit under its people, with unread messages counted, and the switch below only changes how you see the tasks: List, Board or Timeline. Task names are a little bigger too.',
+        to: '/projects', go: 'Open Projects',
+      },
+      {
+        key: 'offline', tone: 'orange', icon: 'spark', date: '2026-12-19',
+        title: 'Better on a bad connection',
+        headline: 'Better on a bad connection',
+        text: 'If Khotta can’t be reached when you open it, you stay signed in and get Try again instead of the sign-in screen. A slow start tells you it’s waking up, lists that fail to load offer Try again, and every screen refreshes when you come back to the app.',
+      },
+      {
+        key: 'chatroom', tone: 'green', icon: 'chat', date: '2026-12-19',
+        title: 'More room in group chats, and tidier screens',
+        headline: 'More room in group chats',
+        text: 'The tab bar steps aside inside a group chat, like in the Khotta chat. Timeline names show in full, late tasks are in view, the task sheet has an Edit button, and Activity groups “You added 5 tasks” into one row.',
+        to: '/chats', go: 'Open Chats',
+      },
+    ],
+  },
+  {
     id: '2026-12-18',
     range: '14 to 18 December',
-    summary: 'Your GitHub work as tasks, imported tasks that show where they came from, a calmer dark mode and small fixes all over.',
+    summary: 'Your GitHub work as tasks, imported tasks that show where they came from and a calmer dark mode.',
     highlights: [
       {
         key: 'github', art: 'github', tone: 'navy', icon: 'github', date: '2026-12-18',
@@ -61,29 +106,8 @@ export const RELEASES: Release[] = [
         text: 'Dark mode is now near-black and soft gray, like the rest of your iPhone, with cream text and buttons. Your own chat bubbles are gray instead of bright cream, and the deadline card keeps a little navy.',
         where: 'Settings, Appearance', to: '/settings#appearance', go: 'Try dark mode',
       },
-      {
-        key: 'polish', art: 'polish', tone: 'blue', icon: 'spark', date: '2026-12-18',
-        title: 'Undo, easier taps and small fixes',
-        short: 'Undo after ticking a task, bigger tap areas, clearer empty screens and Khotta suggestions you can see.',
-        headline: 'Ticked it by mistake? Undo',
-        text: 'Ticking a task now shows Undo for a few seconds. The circles and Settings pickers are easier to tap, empty screens tell you what to do next, Khotta’s suggestions are all visible, and new tasks start in To do.',
-        where: 'Today and every project', to: '/', go: 'Open Today',
-      },
     ],
     more: [
-      {
-        key: 'offline', tone: 'orange', icon: 'spark', date: '2026-12-18',
-        title: 'Better on a bad connection',
-        headline: 'Better on a bad connection',
-        text: 'If Khotta can’t be reached when you open it, you stay signed in and get Try again instead of the sign-in screen. A slow start tells you it’s waking up, lists that fail to load offer Try again, and every screen refreshes when you come back to the app.',
-      },
-      {
-        key: 'chatroom', tone: 'green', icon: 'chat', date: '2026-12-18',
-        title: 'More room in group chats, and tidier screens',
-        headline: 'More room in group chats',
-        text: 'The tab bar steps aside inside a group chat, like in the Khotta chat. Timeline names show in full, late tasks are in view, the task sheet has an Edit button, and Activity groups “You added 5 tasks” into one row.',
-        to: '/chats', go: 'Open Chats',
-      },
       {
         key: 'drag', tone: 'blue', icon: 'swipe', date: '2026-12-14',
         title: 'Drag sheets down to close',

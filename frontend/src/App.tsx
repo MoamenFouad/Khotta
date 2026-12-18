@@ -34,10 +34,10 @@ function TabBar() {
   const swallowClick = useRef(false)
   const [hover, setHover] = useState<number | null>(null)
 
-  const is = (p: string) => (p === '/' ? loc.pathname === '/' || loc.pathname === '/inbox' || loc.pathname === '/settings' || loc.pathname === '/profile' || loc.pathname === '/whats-new' : loc.pathname.startsWith(p))
+  const is = (p: string) => (p === '/' ? loc.pathname === '/' || loc.pathname === '/inbox' || loc.pathname === '/settings' || loc.pathname === '/profile' || loc.pathname === '/whats-new' || loc.pathname.startsWith('/tasks/') : loc.pathname.startsWith(p))
   const tabs = [
     { to: '/', label: 'Today', on: is('/'), icon: () => <I.home /> },
-    { to: '/projects', label: 'Projects', on: is('/projects') || is('/tasks'), icon: () => <I.grid /> },
+    { to: '/projects', label: 'Projects', on: is('/projects'), icon: () => <I.grid /> },
     { to: '/chats', label: 'Chats', on: is('/chats'), icon: () => <I.bubble /> },
     { to: '/team', label: 'Team', on: is('/team'), icon: () => <I.people /> },
   ]

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, type ProjectDetail, type Status, type Task, type Timeline as TimelineData } from '../api'
+import { api, type ChatListItem, type ProjectDetail, type Status, type Task, type Timeline as TimelineData } from '../api'
 import { Avatar, AvatarStack, I, ProjectIcon, Sheet, SheetNav, Spinner, TaskRow, assigneesOf, isDoneFor, uploadPhoto, useRefreshOnReturn, viewStatus } from '../components'
 import { TaskSheet } from '../TaskSheet'
 import { Timeline } from '../Timeline'
@@ -43,6 +43,10 @@ export default function ProjectBoard() {
   const { me, toast, team, people, refreshTeam } = useApp()
   const [data, setData] = useState<ProjectDetail | null>(null)
   const [acts, setActs] = useState<Act[]>([])
+  const [chatNew, setChatNew] = useState(0)
+  useEffect(() => {
+    api<ChatListItem[]>('/api/chats').then((l) => setChatNew(l.find((c) => c.project_id === pid)?.unread || 0)).catch(() => {})
+  }, [pid])
   const [tl, setTl] = useState<TimelineData | null>(null)
   const mineOnly = false  // "only mine" lives on the Assigned to me page now
   const [stage, setStage] = useState<Status | null>(null)
@@ -192,14 +196,21 @@ export default function ProjectBoard() {
         <button className="round-btn ring" onClick={() => openTask(null)} aria-label="New task"><I.plus size={20} /></button>
       </div>
 
+      <div className="proj-links">
+        <button className="proj-link" onClick={() => nav(`/chats/${pid}`)}>
+          <I.bubble size={20} /><span className="grow">Chat</span>{chatNew > 0 && <span className="count-badge">{chatNew}</span>}<I.chev />
+        </button>
+        <button className="proj-link" onClick={() => nav(`/projects/${pid}/study`)}>
+          <I.book size={20} /><span className="grow">Study</span><I.chev />
+        </button>
+      </div>
+
       <div className="seg tall view-switch" role="radiogroup" aria-label="View">
         {(['list', 'board', 'timeline'] as View[]).map((v) => (
           <button key={v} role="radio" aria-checked={view === v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>
             {v === 'list' ? 'List' : v === 'board' ? 'Board' : 'Timeline'}
           </button>
         ))}
-        <button role="radio" aria-checked={false} onClick={() => nav(`/chats/${pid}`)}>Chat</button>
-        <button role="radio" aria-checked={false} onClick={() => nav(`/projects/${pid}/study`)}>Study</button>
       </div>
 
       {view === 'list' && <>

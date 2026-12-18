@@ -7,7 +7,7 @@ Release ids are dates (YYYY-MM-DD), so they sort as plain text.
 
 import re
 
-LATEST = "2026-12-18"
+LATEST = "2026-12-19"
 
 _ID = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 

@@ -189,7 +189,7 @@ body { background: linear-gradient(180deg, var(--wash) 0, var(--bg) 320px) no-re
 .task-sub .avatars .avatar + .avatar { margin-left: -5px; }
 .check:active { transform: scale(0.9); }
 .task-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; text-align: left; border: 0; background: none; padding: 0; color: var(--label); }
-.task-title { font-size: 15px; line-height: 20px; font-weight: 500; }
+.task-title { font-size: 16px; line-height: 21px; font-weight: 500; }  /* close to iOS body text (17 pt), so the list reads first */
 .task-row.done .task-title { color: var(--label2); text-decoration: line-through; }
 .task-sub { font-size: 13px; line-height: 18px; color: var(--label2); display: flex; align-items: center; gap: 6px; min-width: 0; }
 .task-sub .sub-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1405,3 +1405,34 @@ input.field2[type="datetime-local"] { text-align: left; }
 :root:not([data-theme="dark"]) .wn-new { color: #B23520; }
 .wn-go { position: relative; }
 .wn-go::after { content: ''; position: absolute; inset: -13px -8px; }
+/* ---------- hierarchy: Today is yours, Projects is projects ---------- */
+/* Today: your lists as chips under the title (they were tiles on Projects). */
+.sum-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -20px; padding: 0 20px 2px; }
+.sum-chips::-webkit-scrollbar { display: none; }
+.sum-chip { flex: none; height: 34px; padding: 0 11px; border-radius: 17px; background: var(--card); box-shadow: inset 0 0 0 1px var(--sep); color: var(--label2); font-size: 14px; display: inline-flex; align-items: center; gap: 5px; text-decoration: none; position: relative; }
+.sum-chip::after { content: ''; position: absolute; inset: -5px -4px; }  /* 44 px tall to the finger */
+.sum-chip b { color: var(--label); font-weight: 600; }
+.sum-chip.late b, .sum-chip.late { color: var(--accent-text); }
+/* Quick add */
+.qa { display: flex; flex-direction: column; gap: 10px; }
+.qa-title { width: 100%; border: 0; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--sep); padding: 14px 16px; font: inherit; font-size: 17px; color: var(--label); outline: none; }
+.qa .lbl { margin-top: 8px; }
+.qa-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.qa-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: 44px; padding: 0 14px 0 8px; border: 0; border-radius: 22px; background: var(--card); box-shadow: inset 0 0 0 1px var(--sep); color: var(--label); font: inherit; font-size: 15px; }
+.qa-chip.on { background: var(--tint); color: var(--on-tint); box-shadow: none; }
+.qa .footnote { display: flex; gap: 6px; align-items: flex-start; }
+.qa .footnote svg { flex: none; margin-top: 3px; }
+.qa-empty { font-size: 16px; line-height: 22px; color: var(--label2); margin: 4px 4px 8px; }
+.qa-chip .one-line { min-width: 0; }
+/* Project page: Chat and Study are places you go, so they're rows, and the switch only changes the view. */
+.proj-links { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.proj-link { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 14px; border: 0; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--sep); color: var(--label); font: inherit; font-size: 16px; font-weight: 500; text-align: left; }
+.proj-link .grow { flex: 1; }
+/* What's new: the Today picture */
+.wn-todayhead { align-items: center; }
+.wn-todayhead .wn-big { font-size: 20px; line-height: 24px; }
+.wn-plus { width: 32px; height: 32px; border-radius: 16px; display: flex; align-items: center; justify-content: center; background: var(--fill2); color: var(--label); }
+.wn-sumchips { display: flex; gap: 6px; justify-content: center; }
+.wn-sumchips span { height: 28px; padding: 0 11px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--sep); font-size: 12px; color: var(--label2); display: inline-flex; align-items: center; gap: 4px; }
+.wn-sumchips b { color: var(--label); font-weight: 600; }
+.wn-sumchips .late, .wn-sumchips .late b { color: var(--accent-text); }
