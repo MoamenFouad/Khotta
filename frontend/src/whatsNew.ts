@@ -35,7 +35,7 @@ export const RELEASES: Release[] = [
   {
     id: '2026-12-18',
     range: '14 to 18 December',
-    summary: 'Your GitHub work as tasks, and imported tasks that show where they came from.',
+    summary: 'Your GitHub work as tasks, imported tasks that show where they came from, and a calmer dark mode.',
     highlights: [
       {
         key: 'github', art: 'github', tone: 'navy', icon: 'github', date: '2026-12-18',
@@ -52,6 +52,14 @@ export const RELEASES: Release[] = [
         headline: 'See where a task came from',
         text: 'GitHub and Classroom tasks now show the repo or class, Open, Merged, Missing or Turned in, who asked, and one tap to open it there.',
         where: 'any task from GitHub or Classroom', to: '/projects', go: 'Open Projects',
+      },
+      {
+        key: 'graphite', art: 'look', tone: 'navy', icon: 'brush', date: '2026-12-18',
+        title: 'A calmer dark mode',
+        short: 'Dark mode is now near-black and gray instead of navy blue, and your chat bubbles are gray.',
+        headline: 'A calmer dark mode',
+        text: 'Dark mode is now near-black and soft gray, like the rest of your iPhone, with cream text and buttons. Your own chat bubbles are gray instead of bright cream, and the deadline card keeps a little navy.',
+        where: 'Settings, Appearance', to: '/settings#appearance', go: 'Try dark mode',
       },
     ],
     more: [

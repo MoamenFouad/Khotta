@@ -107,9 +107,11 @@ frontend/src/
   Appearance picks Light, Dark or Automatic per device (`theme.ts`, localStorage `khotta.theme`:
   light, dark or system); a small script in `index.html` sets `data-theme` and the theme-color
   before the page draws, and follows the phone only when the choice is Automatic. Each page's top has a slight coral warmth
-  (`--wash`, #FDEFE6 light, #1A1A2C dark, fading into `--bg` by 320 px; the status bar color matches
-  it). In dark the tab bar is "deep glass": nearly solid navy with no
-  glossy gradient and a faint cream lens. Use the variables, not hex
+  (`--wash`, #FDEFE6 light, #0C0A0A dark, fading into `--bg` by 320 px; the status bar color matches
+  it). Dark is "Graphite" (Mo's pick, 18 Dec 2026): near-black `--bg` #000000, gray cards #1C1C1E,
+  cream text and buttons, navy only on the deadline card (`--hero`), and your own chat bubbles gray
+  (`--me`) instead of cream. In dark the tab bar is "deep glass": nearly solid gray with no
+  glossy gradient and a faint lens. Use the variables, not hex
   values, so both modes work; in SVG pass theme colors through `style` (for example
   `style={{ stroke: 'var(--link)' }}`), not presentation attributes. Navy (`--tint`, `--hero`) is the
   main color. Coral marks what's urgent, live or Khotta's: `--accent` for shapes (the mic button,
@@ -131,7 +133,7 @@ frontend/src/
   notifications, appearance, roasts and the AI connector, with a row that opens Profile. Chats (`pages/Chats.tsx`) lists
   Khotta pinned, then each project. Write `-webkit-backdrop-filter` before `backdrop-filter`:
   the minifier keeps only the last of the two.
-- **Screens follow the design canvas** ("Khotta UI directions", the NCC2 rows). Shared pieces:
+- **Screens follow the design canvas** ("Khotta UI directions", the NCC2 rows; dark colors are now Graphite, not the canvas's navy NCC2D). Shared pieces:
   cards and lists are 18 px corners with a hairline (`--sep`) instead of a shadow, labels above
   groups are `.lbl` (13 px, medium), titles 28 px, buttons 48 px tall with 12 px corners, one letter
   per person. `TaskRow` is circle, title, one short line (who or "2 of 4 done", status, hours,
@@ -148,7 +150,7 @@ frontend/src/
   is scrolled to the top, so long sheets still scroll; tapping the grabber, the backdrop or Escape
   still close it. The board has no move buttons: change
   the stage in the task sheet. The timeline is a name column plus bars: navy for no slack,
-  muted for the rest, tan for done, red for late. Team uses tonal navy for people in the chart.
+  muted for the rest, tan for done, red for late. Team uses tonal navy for people in the chart (tonal gray in dark).
   Notifications: New and Earlier, opening one marks only it read (`POST /api/notifications/{id}/read`),
   "Mark all read" marks the rest; the face is the teammate whose name starts the title. Settings
   rows use `.pick` (a plain select with a chevron). New project: photo, name, deadline, people,

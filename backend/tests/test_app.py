@@ -994,7 +994,7 @@ def test_app_shell_uses_the_khotta_look():
     # Light, Dark or System: chosen in Settings, applied in the page head before anything draws.
     script = head.index("khotta.theme")
     assert script < head.index("/src/main.tsx")
-    assert "prefers-color-scheme: dark" in head and "#1A1A2C" in head and "#FDEFE6" in head  # status bar matches the warm top wash
+    assert "prefers-color-scheme: dark" in head and "#0C0A0A" in head and "#FDEFE6" in head  # status bar matches the top wash
 
     css = (web / "src" / "index.css").read_text(encoding="utf-8")
     assert ':root[data-theme="dark"] {' in css
@@ -2238,3 +2238,30 @@ def test_sheets_drag_down_to_close():
     task = (src / "TaskSheet.tsx").read_text(encoding="utf-8")
     assert '<button className="grabber" onClick={onClose} aria-label="Close" />' in task  # tapping the handle still closes
 
+
+
+def test_dark_theme_is_graphite():
+    # Mo picked Graphite for dark mode (18 Dec 2026): neutral near-black and gray instead of navy,
+    # cream text and buttons, navy only on the deadline card, and your own chat bubbles gray, not cream.
+    import re
+    from pathlib import Path
+
+    web = Path(__file__).resolve().parents[2] / "frontend"
+    css = (web / "src" / "index.css").read_text(encoding="utf-8")
+    start = css.index(':root[data-theme="dark"] {')
+    dark = css[start:css.index("}", start)]
+    var = lambda name: re.search(r"--%s:\s*([^;]+);" % name, dark).group(1).strip().upper()
+    assert var("bg") == "#000000" and var("card") == "#1C1C1E" and var("fill2") == "#2C2C2E"
+    assert var("tint") == "#F3EAD9" and var("on-tint") == "#14213D"  # cream buttons stay
+    assert var("hero") == "#1B2A4D"  # the one navy surface
+    assert var("me") == "#2C2C2E"
+    # No navy blues left among the dark surfaces.
+    for old in ("#0B1222", "#141D33", "#243050", "#34405E", "#18223B", "#1A1A2C"):
+        assert old not in css.upper()
+    assert re.search(r':root\[data-theme="dark"\] \.gc-bubble\.me, :root\[data-theme="dark"\] \.bubble\.user \{ background: var\(--me\); color: var\(--label\); \}', css)
+    # The status bar matches the page top in dark.
+    head = (web / "index.html").read_text(encoding="utf-8")
+    assert "dark ? '#0C0A0A' : '#FDEFE6'" in head and var("wash") == "#0C0A0A"
+    # It ships with a What's new slide.
+    ts = (web / "src" / "whatsNew.ts").read_text(encoding="utf-8")
+    assert "key: 'graphite'" in ts

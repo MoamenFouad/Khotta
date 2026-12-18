@@ -51,40 +51,42 @@
 /* Dark: index.html sets data-theme from Settings (System follows the phone). */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0B1222;
-  --card: #141D33;
-  --label: #F7F0E5;
-  --label2: #BCC0CC;
-  --label3: #8F95A8;
-  --sep: rgba(247, 240, 229, 0.12);
-  --fill: rgba(247, 240, 229, 0.08);
-  --fill2: #243050;
-  --fill3: #34405E;
-  --wash: #1A1A2C;      /* the same warmth, very low, on navy */
-  --track: rgba(247, 240, 229, 0.12);
+  /* Graphite (18 Dec 2026): neutral near-black like iOS, cream text and buttons, navy only on the deadline card */
+  --bg: #000000;
+  --card: #1C1C1E;
+  --label: #F5F2EC;
+  --label2: #AEAEB2;    /* secondary text, 9:1 on --card */
+  --label3: #8E8E93;    /* meta text, 5.5:1 on --card */
+  --sep: rgba(255, 255, 255, 0.10);
+  --fill: rgba(255, 255, 255, 0.08);
+  --fill2: #2C2C2E;
+  --fill3: #3A3A3C;
+  --wash: #0C0A0A;      /* the same warmth, barely there, on black */
+  --track: rgba(255, 255, 255, 0.12);
   --tint: #F3EAD9;      /* cream buttons with navy text on dark */
   --tint-fill: #F3EAD9;
   --on-tint: #14213D;
-  --link: #B6C3EA;
+  --link: #C3CCE6;
   --accent: #FF7A62;
   --accent-text: #FF8A73;
   --accent-soft: rgba(255, 122, 98, 0.16);
   --on-accent: #10182B;
-  --sky: #18223B;
-  --sky-line: rgba(247, 240, 229, 0.08);
-  --hero: #23386A;
+  --sky: #2C2C2E;
+  --sky-line: rgba(255, 255, 255, 0.08);
+  --hero: #1B2A4D;      /* the deadline card keeps a little navy */
+  --me: #2C2C2E;        /* your own chat bubbles: gray, not bright cream */
   --red: #FF6B5E; --red-text: #FF8A80;
   --orange: #F0A35C; --orange-text: #F5B270; --yellow-text: #E6C15A;
   --green: #3FD08F; --green-text: #4CC38A;
   --purple: #B596E6; --purple-text: #C7A6F0;
-  --indigo: #23386A;
-  --gray3: #5D6680;
-  --soft-red: rgba(255, 107, 94, 0.16); --soft-orange: rgba(240, 163, 92, 0.16); --soft-blue: #18223B; --soft-purple: rgba(181, 150, 230, 0.16); --soft-green: rgba(63, 208, 143, 0.14);
-  --glass: rgba(15, 23, 42, 0.88);         /* deep glass: dark and nearly solid */
-  --glass-hi: rgba(247, 240, 229, 0.10);
-  --glass-edge: rgba(247, 240, 229, 0.07);
+  --indigo: #1B2A4D;
+  --gray3: #636366;
+  --soft-red: rgba(255, 107, 94, 0.16); --soft-orange: rgba(240, 163, 92, 0.16); --soft-blue: #2C2C2E; --soft-purple: rgba(181, 150, 230, 0.16); --soft-green: rgba(63, 208, 143, 0.14);
+  --glass: rgba(28, 28, 30, 0.9);          /* deep glass: dark and nearly solid */
+  --glass-hi: rgba(255, 255, 255, 0.10);
+  --glass-edge: rgba(255, 255, 255, 0.08);
   --glass-shade: rgba(0, 0, 0, 0.5);
-  --lens: rgba(243, 234, 217, 0.10);
+  --lens: rgba(255, 255, 255, 0.10);
 }
 
 * { box-sizing: border-box; }
@@ -364,7 +366,7 @@ body { background: linear-gradient(180deg, var(--wash) 0, var(--bg) 320px) no-re
 @media (prefers-reduced-motion: reduce) { .tabbar .lens { transition: none; } }
 /* Dark: no glossy gradient (it turns grey on navy), a hairline edge, a faint cream lens. */
 :root[data-theme="dark"] .glass { background: var(--glass); box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-edge), 0 12px 32px var(--glass-shade); }
-:root[data-theme="dark"] .tabbar .lens { background: var(--lens); box-shadow: inset 0 0 0 1px rgba(243, 234, 217, 0.12); }
+:root[data-theme="dark"] .tabbar .lens { background: var(--lens); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
 :root[data-theme="dark"] .tabbar a { color: var(--label3); }
 :root[data-theme="dark"] .tabbar a.lit { color: var(--label); }
 
@@ -710,7 +712,7 @@ body { background: linear-gradient(180deg, var(--wash) 0, var(--bg) 320px) no-re
 .hero-title { margin-top: 4px; border: 0; padding: 0; background: none; color: inherit; text-align: left; font: inherit; font-size: 20px; line-height: 24px; font-weight: 600; }
 .hero-clock { font-size: 52px; line-height: 56px; font-weight: 500; letter-spacing: -1.5px; margin-top: 8px; font-variant-numeric: tabular-nums; }
 .hero-clock span { color: #4B556E; }
-:root[data-theme="dark"] .hero-clock span { color: #8F95A8; }
+:root[data-theme="dark"] .hero-clock span { color: #8E8E93; }
 .hero-clock.late-clock { color: #FF8A80; }
 .hero-people { display: flex; margin-top: 16px; }
 .hp { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -734,7 +736,7 @@ body { background: linear-gradient(180deg, var(--wash) 0, var(--bg) 320px) no-re
 .seg-bar i.in_progress { background: var(--hero); opacity: .8; }
 .seg-bar i.review { background: var(--line3, #A9A193); }
 :root { --line3: #A9A193; }
-:root[data-theme="dark"] { --line3: #5D6680; }
+:root[data-theme="dark"] { --line3: #636366; }
 .seg-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
 .photo-pick.square, .proj-head .photo-pick { border-radius: 50%; }
 .icon-line { display: flex; align-items: center; gap: 5px; }
@@ -790,7 +792,7 @@ body { background: linear-gradient(180deg, var(--wash) 0, var(--bg) 320px) no-re
 .chart2 .col i { display: block; border-radius: 3px; min-height: 3px; }
 .chart2 .limit { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--line3); }
 .tone0 { background: var(--tint); } .tone1 { background: #4B556E; } .tone2 { background: #A9A193; } .tone3 { background: #D6CCBB; } .tone4 { background: #7D8BB0; }
-:root[data-theme="dark"] .tone1 { background: #8F95A8; } :root[data-theme="dark"] .tone2 { background: #5D6680; } :root[data-theme="dark"] .tone3 { background: #34405E; }
+:root[data-theme="dark"] .tone1 { background: #AEAEB2; } :root[data-theme="dark"] .tone2 { background: #636366; } :root[data-theme="dark"] .tone3 { background: #3A3A3C; }
 .chart-labels { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0 14px; padding: 0 6px; font-size: 11px; color: var(--label2); text-align: center; }
 .chart-labels .today { color: var(--label); font-weight: 600; }
 .legend2 { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--label2); }
@@ -1034,7 +1036,7 @@ input.field2[type="datetime-local"] { text-align: left; }
 .late, .lbl.late, .task-due.late, .task-sub .late, .s.late { color: var(--accent-text); }
 .at, .gc-k-card .at { color: var(--accent-text); }
 .gc-bubble.me .at { color: #FFB4A6; text-decoration: none; }
-:root[data-theme="dark"] .gc-bubble.me .at { color: #C23B27; }
+:root[data-theme="dark"] .gc-bubble.me .at { color: var(--accent-text); }
 .unread-dot { background: var(--accent); width: 8px; height: 8px; }
 .count-badge { background: var(--accent); color: var(--on-accent); }
 .gc-new { color: var(--accent-text); }
@@ -1193,12 +1195,14 @@ input.field2[type="datetime-local"] { text-align: left; }
 .or { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; font-size: 13px; color: var(--label2); }
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--sep); }
 .gc-end { height: 1px; scroll-margin-bottom: calc(var(--tabbar) + var(--safe-b) + 100px); }
-:root[data-theme="dark"] .gc-bubble.me .gc-quote { background: rgba(20, 33, 61, .08); }
-:root[data-theme="dark"] .gc-bubble.me .gc-quote b, :root[data-theme="dark"] .gc-voice.me .gc-tx-toggle { color: #C23B27; }
-:root[data-theme="dark"] .gc-voice.me .gc-wave i { background: rgba(20, 33, 61, .22); }
-:root[data-theme="dark"] .gc-voice.me .gc-wave i.on { background: #C23B27; }
-:root[data-theme="dark"] .gc-voice.me .gc-dur { color: rgba(20, 33, 61, .7); }
-:root[data-theme="dark"] .gc-bubble.me .gc-file .ic { background: rgba(20, 33, 61, .08); }
+/* Dark: your own messages are a gray bubble with cream text, like iMessage's dark mode, not a bright cream block. */
+:root[data-theme="dark"] .gc-bubble.me, :root[data-theme="dark"] .bubble.user { background: var(--me); color: var(--label); }
+:root[data-theme="dark"] .gc-bubble.me .gc-quote, :root[data-theme="dark"] .gc-bubble.me .gc-file .ic { background: rgba(255, 255, 255, .08); }
+:root[data-theme="dark"] .gc-bubble.me .gc-quote b, :root[data-theme="dark"] .gc-voice.me .gc-tx-toggle { color: var(--accent-text); }
+:root[data-theme="dark"] .gc-voice.me .gc-wave i { background: rgba(255, 255, 255, .28); }
+:root[data-theme="dark"] .gc-voice.me .gc-wave i.on { background: var(--accent); }
+:root[data-theme="dark"] .gc-voice.me .gc-dur { color: var(--label2); }
+:root[data-theme="dark"] .gc-voice.me .gc-play { background: var(--label); color: var(--me); }
 
 /* ---------- What's new (WhatsNew.tsx): slides once after an update, and the page from Settings ---------- */
 .wn-overlay {
@@ -1290,7 +1294,7 @@ input.field2[type="datetime-local"] { text-align: left; }
 .wn-modes { display: flex; gap: 10px; width: 100%; }
 .wn-mode { flex: 1; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 7px; font-size: 13px; }
 .wn-mode.light { background: #FBF5EC; color: #14213D; --fill2: #ECE3D4; }
-.wn-mode.dark { background: #0B1222; color: #F7F0E5; --fill2: #243050; box-shadow: inset 0 0 0 1px rgba(247, 240, 229, 0.12); }
+.wn-mode.dark { background: #000000; color: #F5F2EC; --fill2: #2C2C2E; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
 .wn-tabs { position: relative; display: grid; grid-template-columns: repeat(4, 44px); justify-items: center; align-items: center; height: 46px; padding: 0 6px; border-radius: 23px; background: rgba(255, 255, 255, 0.12); color: #FBF5EC; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2); }
 .wn-tabs svg { position: relative; }
 .wn-tabs .lens { position: absolute; left: 6px; width: 44px; height: 38px; border-radius: 19px; background: rgba(255, 255, 255, 0.2); transform: translateX(44px) scale(1.12); }
