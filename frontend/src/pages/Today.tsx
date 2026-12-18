@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type ActivityItem, type Project, type Summary, type Task } from '../api'
 import { QuickAdd } from '../QuickAdd'
+import { WeekStrip, agendaGroups, dayStart, type AgendaGroup } from '../Agenda'
+import { coverColor, projectCover } from '../covers'
 import { Avatar, Empty, I, ProjectIcon, Spinner, TaskRow, LoadError, assigneesOf, isDoneFor, useNudges, useRefreshOnReturn, viewStatus } from '../components'
 import { enablePush, pushPermission } from '../push'
 import { useApp } from '../store'
-import { describeActivity, dueHeadline, dueState, isIOS, isStandalone, timeLabel } from '../util'
+import { describeActivity, dueHeadline, dueState, isIOS, isStandalone, sameLocalDay, timeLabel } from '../util'
 
 const ONLINE_MS = 5 * 60 * 1000
 const PUSH_LATER_KEY = 'khotta.pushLater'
@@ -29,6 +31,7 @@ export default function Today() {
   const [loadErr, setLoadErr] = useState<string | null>(null)
   const [summary, setSummary] = useState<Summary | null>(null)
   const [adding, setAdding] = useState(false)
+  const [day, setDay] = useState<number | null>(null)  // week strip: 0 is today
   const loaded = useRef(false)  // after the first load, a failed refresh is a toast, not an error screen
   const [projects, setProjects] = useState<Record<number, Project>>({})
   const [feed, setFeed] = useState<ActivityItem[]>([])
@@ -81,15 +84,11 @@ export default function Today() {
   const rest = (tasks || []).filter((t) => t.id !== hero?.id)
   const shared = !!hero && assigneesOf(hero).length > 1
   const { nudged, nudge } = useNudges(shared ? hero!.id : null)
-  const groups: { key: string; title: string; items: Task[] }[] = []
-  const late = rest.filter((t) => dueState(t.due_at) === 'overdue')
-  const now = rest.filter((t) => dueState(t.due_at) === 'today')
-  const soon = rest.filter((t) => ['soon', 'later'].includes(dueState(t.due_at)))
-  const none = rest.filter((t) => !t.due_at)
-  if (late.length) groups.push({ key: 'late', title: 'Overdue', items: late })
-  if (now.length) groups.push({ key: 'today', title: 'Also today', items: now })
-  if (soon.length) groups.push({ key: 'soon', title: 'Coming up', items: soon })
-  if (none.length) groups.push({ key: 'none', title: 'No due date', items: none })
+  // A day picked on the week strip shows only that day (the countdown card steps aside); otherwise the agenda.
+  const picked = day === null ? null : dayStart(day)
+  const groups: AgendaGroup[] = picked
+    ? [{ key: 'day', title: day === 0 ? 'Today' : picked.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }), items: (tasks || []).filter((t) => sameLocalDay(t.due_at, picked)) }]
+    : agendaGroups(rest)
 
   // Short lines like the design: "Amr finished his part", task and time underneath.
   const happeningTitle = (a: ActivityItem) => {
@@ -152,6 +151,8 @@ export default function Today() {
         </nav>
       )}
 
+      {tasks && tasks.length > 0 && <WeekStrip tasks={tasks} day={day} onPick={setDay} />}
+
       {!tasks && (loadErr ? <LoadError message={loadErr} onRetry={() => { setLoadErr(null); load() }} /> : <Spinner />)}
       {tasks && tasks.length === 0 && (
         <Empty title="Nothing on your plate" icon={<I.check size={26} color="currentColor" />}
@@ -160,8 +161,9 @@ export default function Today() {
         </Empty>
       )}
 
-      {hero && hero.due_at && (
-        <section className="hero-card">
+      {hero && hero.due_at && day === null && (
+        <section className="hero-card with-art">
+          <img className="hero-art" src={projects[hero.project_id]?.thumb_url || projectCover(hero.project_id)} alt="" aria-hidden="true" />
           <div className="hero-top">
             <span className={new Date(hero.due_at).getTime() - Date.now() < 24 * 3600 * 1000 ? 'soon' : undefined}>{dueHeadline(hero.due_at)}</span>
             {projects[hero.project_id] && (
@@ -198,13 +200,19 @@ export default function Today() {
 
       {groups.map((g) => (
         <section key={g.key} className="section">
-          <p className={`lbl ${g.key === 'late' ? 'late' : ''}`}>{g.title}</p>
+          <p className={`lbl ${g.key === 'late' ? 'late' : ''} ${picked ? 'lbl-row' : ''}`}>
+            {g.title}{picked && <button className="link-btn" onClick={() => setDay(null)}>Show all</button>}
+          </p>
+          {g.items.length === 0 ? (
+            <p className="day-empty">Nothing due {day === 0 ? 'today' : `on ${picked!.toLocaleDateString('en-GB', { weekday: 'long' })}`}. Tap + to add something.</p>
+          ) : (
           <div className="list">
             {g.items.map((t) => (
               <TaskRow key={t.id} task={t} onOpen={() => open(t)} onToggle={() => setStatus(t, isDoneFor(t, me?.id) ? 'todo' : 'done')}
-                projectName={projects[t.project_id]?.name} />
+                projectName={projects[t.project_id]?.name} agenda={{ color: coverColor(t.project_id) }} />
             ))}
           </div>
+          )}
         </section>
       ))}
 

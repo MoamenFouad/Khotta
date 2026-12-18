@@ -184,6 +184,20 @@ function Picture({ art }: { art: Art }) {
           </div>
         </div>
       )
+    case 'week':
+      return (
+        <div className="wn-art col">
+          <div className="wn-mini wn-week" aria-hidden="true">
+            {[['Fri', 18, 2], ['Sat', 19, 3], ['Sun', 20, 0], ['Mon', 21, 1], ['Tue', 22, 0]].map(([d, n, k], i) => (
+              <span key={i} className={i === 1 ? 'on' : ''}><small>{d}</small><b>{n}</b><em>{Array.from({ length: k as number }, (_, j) => <i key={j} />)}</em></span>
+            ))}
+          </div>
+          <div className="wn-mini list">
+            <div className="wn-li wn-ag"><span className="t"><b>10:00</b><small>AM</small></span><span className="bar" style={{ background: '#5B3F7A' }} /><span className="grow"><b>Configure OSPF</b><small>Networks project</small></span><span className="wn-circle" /></div>
+            <div className="wn-li wn-ag"><span className="t"><b>4:30</b><small>PM</small></span><span className="bar" style={{ background: '#2C7A7B' }} /><span className="grow"><b>Wire the UART test</b><small>Embedded lab 4</small></span><span className="wn-circle" /></div>
+          </div>
+        </div>
+      )
     case 'nudge':
       return (
         <div className="wn-art col">

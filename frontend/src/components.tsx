@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Task } from './api'
 import { projectCover } from './covers'
 import { useApp } from './store'
+import { agendaTime } from './Agenda'
 import { PRIORITY_LABEL, dueState, initials, rowDue } from './util'
 import { sourceBits } from './Source'
 
@@ -196,9 +197,10 @@ interface TaskRowProps {
   noSlack?: boolean   // on the critical path: a delay moves the deadline
   waitsFor?: string
   rich?: boolean
+  agenda?: { color: string }  // Today: time in a column on the left, the project's color, the circle on the right
 }
 
-export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blocks = 0, waitsFor, rich, noSlack }: TaskRowProps) {
+export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blocks = 0, waitsFor, rich, noSlack, agenda }: TaskRowProps) {
   const { me, people } = useApp()
   const done = isDoneFor(task, me?.id)
   const ids = assigneesOf(task)
@@ -224,28 +226,43 @@ export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blo
     if (rich && blocks > 0) bits.push(`blocks ${blocks}`)
   }
   const sub = bits.join(', ')
+  const check = locked ? (
+    <span className="check locked" role="img" aria-label="Waiting on another task"><I.lock size={15} /></span>
+  ) : (
+    <button className={`check ${done ? 'on' : ''}`} onClick={onToggle}
+      aria-label={done ? `Mark “${task.title}” not done${shared && task.status !== 'done' ? ' for you' : ''}`
+        : shared ? `Mark your part of “${task.title}” done` : `Complete “${task.title}”`}>
+      {done && <I.check size={13} color="currentColor" />}
+    </button>
+  )
+  const main = (
+    <button className="task-main" onClick={onOpen}>
+      <span className="task-title" dir="auto">{task.title}{hot && !done && <span className="hot" aria-label={`${PRIORITY_LABEL[task.priority]} priority`}> !</span>}</span>
+      {sub && (
+        <span className="task-sub">
+          {src && !locked && src.icon}
+          {(showAssignee || rich) && !locked && ids.length > 0 && !(src && !shared) && <AvatarStack ids={ids} size={18} max={3} doneIds={task.status === 'done' ? [] : task.done_ids} />}
+          {locked && <I.lock size={12} />}
+          <span className="sub-text" dir="auto">{sub.charAt(0).toUpperCase() + sub.slice(1)}</span>
+        </span>
+      )}
+    </button>
+  )
+  if (agenda) {
+    const at = agendaTime(task.due_at)
+    return (
+      <div className={`task-row agenda-row ${done ? 'done' : ''}`}>
+        <span className={`ag-time ${at.tone}`} aria-label={at.tone === 'late' ? `${at.big} late` : undefined}>{at.big}<small>{at.small}</small></span>
+        <span className="ag-bar" style={{ background: agenda.color }} aria-hidden="true" />
+        {main}
+        {check}
+      </div>
+    )
+  }
   return (
     <div className={`task-row ${done ? 'done' : ''}`}>
-      {locked ? (
-        <span className="check locked" role="img" aria-label="Waiting on another task"><I.lock size={15} /></span>
-      ) : (
-        <button className={`check ${done ? 'on' : ''}`} onClick={onToggle}
-          aria-label={done ? `Mark “${task.title}” not done${shared && task.status !== 'done' ? ' for you' : ''}`
-            : shared ? `Mark your part of “${task.title}” done` : `Complete “${task.title}”`}>
-          {done && <I.check size={13} color="currentColor" />}
-        </button>
-      )}
-      <button className="task-main" onClick={onOpen}>
-        <span className="task-title" dir="auto">{task.title}{hot && !done && <span className="hot" aria-label={`${PRIORITY_LABEL[task.priority]} priority`}> !</span>}</span>
-        {sub && (
-          <span className="task-sub">
-            {src && !locked && src.icon}
-            {(showAssignee || rich) && !locked && ids.length > 0 && !(src && !shared) && <AvatarStack ids={ids} size={18} max={3} doneIds={task.status === 'done' ? [] : task.done_ids} />}
-            {locked && <I.lock size={12} />}
-            <span className="sub-text" dir="auto">{sub.charAt(0).toUpperCase() + sub.slice(1)}</span>
-          </span>
-        )}
-      </button>
+      {check}
+      {main}
       {dueText && <span className={`task-due ${state === 'overdue' ? 'late' : ''}`}>{dueText}</span>}
     </div>
   )

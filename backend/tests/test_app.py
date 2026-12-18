@@ -2374,7 +2374,22 @@ def test_today_holds_your_lists_and_quick_add(c, team):
     quick = (src / "QuickAdd.tsx").read_text(encoding="utf-8")
     assert "/api/projects/${pid}/tasks" in quick and "assignee_ids: me ? [me.id] : []" in quick
     assert "d.setHours(23, 59, 0, 0)" in quick
-    # It ships with a What's new slide
+    # Mo's pick for Today (18 Dec): the week strip and the agenda. My tasks carry due times and projects their
+    # colors and covers, which is what the strip's dots, the time column and the color bar read.
+    mt = c.get("/api/team/my-tasks", headers=H(mo["token"])).json()
+    assert all("due_at" in x and "project_id" in x for x in mt)
+    proj = next(p for p in c.get("/api/projects", headers=H(mo["token"])).json() if p["id"] == pid)
+    assert proj["color"] and "thumb_url" in proj
+    assert "<WeekStrip tasks={tasks} day={day} onPick={setDay} />" in today
+    assert "agenda={{ color: projects[t.project_id]?.color" in today and "Show all" in today
+    assert 'className="hero-art"' in today
+    agenda = (src / "Agenda.tsx").read_text(encoding="utf-8")
+    assert "Array.from({ length: 7 }" in agenda and "Math.min(n, 3)" in agenda  # 7 days, up to 3 dots
+    for title in ("'Overdue'", "'Today'", "`Tomorrow, ", "'Later'", "'No due date'"):
+        assert title in agenda
+    assert "if (agenda) {" in (src / "components.tsx").read_text(encoding="utf-8")
+    # It ships with What's new slides
     ts = (src / "whatsNew.ts").read_text(encoding="utf-8")
-    assert "key: 'today', art: 'today'" in ts
-    assert "case 'today':" in (src / "WhatsNew.tsx").read_text(encoding="utf-8")
+    assert "key: 'today', art: 'today'" in ts and "key: 'week', art: 'week'" in ts
+    wn = (src / "WhatsNew.tsx").read_text(encoding="utf-8")
+    assert "case 'today':" in wn and "case 'week':" in wn

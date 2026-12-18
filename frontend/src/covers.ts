@@ -148,3 +148,10 @@ export function projectCover(id: number) {
   }
   return url
 }
+
+/** The cover's main color, for a project's color bar (navy follows the theme so it shows in dark). */
+export function coverColor(id: number) {
+  const pal = PALETTES[(id * 5 + 1) % PALETTES.length]
+  const c = pal.find((x) => !['#FBF5EC', '#F3E9D8'].includes(x)) || pal[0]
+  return c === '#14213D' ? 'var(--tint)' : c
+}

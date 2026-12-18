@@ -6,7 +6,7 @@
  */
 
 export type Tone = 'green' | 'coral' | 'orange' | 'purple' | 'navy' | 'blue'
-export type Art = 'classroom' | 'chat' | 'voice' | 'study' | 'look' | 'nudge' | 'github' | 'source' | 'polish' | 'today'
+export type Art = 'classroom' | 'chat' | 'voice' | 'study' | 'look' | 'nudge' | 'github' | 'source' | 'polish' | 'today' | 'week'
 
 export interface Update {
   key: string
@@ -35,7 +35,7 @@ export const RELEASES: Release[] = [
   {
     id: '2026-12-19',
     range: '19 December',
-    summary: 'Today is now your whole day with a quick way to add a task, Projects is just your projects, Undo after ticking, and fixes for slow connections.',
+    summary: 'Today is now your whole day: your week at a glance, times in a column, a quick way to add a task, plus Undo after ticking and fixes for slow connections.',
     highlights: [
       {
         key: 'today', art: 'today', tone: 'coral', icon: 'spark', date: '2026-12-19',
@@ -43,6 +43,14 @@ export const RELEASES: Release[] = [
         short: 'Overdue, due today, to review and all your tasks sit under Today, and + adds a task to any project.',
         headline: 'Everything that’s yours, on Today',
         text: 'Your overdue, due today, to review and all your tasks are one tap away under the date. Tap + to add a task to any project in a few seconds. Projects now shows just your projects, and Settings lives behind your photo.',
+        where: 'Today', to: '/', go: 'Open Today',
+      },
+      {
+        key: 'week', art: 'week', tone: 'navy', icon: 'spark', date: '2026-12-19',
+        title: 'Your week at a glance',
+        short: 'Seven days on Today with a dot per task due, and every task’s time lined up on the left.',
+        headline: 'See your whole week',
+        text: 'The next seven days sit under the date with a dot for each task due. Tap a day to see just that day. Below, times line up on the left like a calendar, each task carries its project’s color, and the countdown card shows the project’s cover.',
         where: 'Today', to: '/', go: 'Open Today',
       },
       {

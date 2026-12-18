@@ -86,6 +86,7 @@ frontend/src/
   pages/           Today, Projects, ProjectBoard, Study, Chats, GroupChat, ChatInfo, Team, Assistant, Inbox, Profile, Settings, Login,
                    TaskList (/tasks/today|overdue|mine|review: the Today chips as pages)
   QuickAdd.tsx     + on Today: new task with title, project and day
+  Agenda.tsx       Today's week strip and agenda groups and times
   TaskSheet.tsx    a task: view (progress, steps, comments) and the edit form (people, dates, deps)
   Timeline.tsx     Gantt view with dependencies and critical path
   components.tsx   shared UI: TaskRow, Avatar, AvatarStack, assigneesOf, Sheet
@@ -152,8 +153,11 @@ frontend/src/
   `LoadError` with Try again; Today, Projects, the project page, task lists and Notifications reload when
   the app comes back to the front after 30 s (`useRefreshOnReturn`). The tab bar hides in the Khotta chat
   and in group chats (`/chats/:id`). The timeline's name column is 140 px with two lines, and it opens up
-  to 3 days back when a task is late. Project Activity groups one person's "added" rows within 30 minutes. Today is everything that's yours: the list chips, the countdown card for
-  your next task with everyone's part, the rest grouped by when, then Happening now (teammates' activity in
+  to 3 days back when a task is late. Project Activity groups one person's "added" rows within 30 minutes. Today is everything that's yours: the list chips, the week strip (`Agenda.tsx`: the next 7 days with a
+  dot per task due, tap a day to see only it, Show all to go back), the countdown card for your next task with
+  everyone's part and the project's cover faded in, the rest as an agenda (`TaskRow` with `agenda`: the time
+  in a column on the left, "5h late" when overdue, a bar in the cover's main color from `coverColor`, the
+  circle on the right; groups Overdue, Today, Tomorrow, weekdays, Later, No due date), then Happening now (teammates' activity in
   the last day). Projects is only the project list. The project page has Chat (with its unread count from
   `GET /api/chats`) and Study as two rows under the people, and its switch is only List, Board and Timeline
   (Apple: a segmented control selects a view, it doesn't navigate). Task titles are 16 px. The project page reads the timeline for its
