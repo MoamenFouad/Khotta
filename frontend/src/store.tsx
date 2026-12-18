@@ -53,9 +53,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!me) return
+    // GitHub has no push to us: opening the app asks the server to check (it skips if it just did).
+    const github = () => api<{ ran: boolean; added: number }>('/api/github/refresh', { body: {} })
+      .then((r) => { if (r.added) refreshUnread() }).catch(() => {})
     refreshTeam()
     refreshUnread()
-    const onFocus = () => { if (document.visibilityState === 'visible') { refreshUnread(); refreshTeam() } }
+    github()
+    const onFocus = () => { if (document.visibilityState === 'visible') { refreshUnread(); refreshTeam(); github() } }
     document.addEventListener('visibilitychange', onFocus)
     const tick = window.setInterval(() => { if (document.visibilityState === 'visible') refreshUnread() }, 45000)
     startLive()

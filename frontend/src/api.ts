@@ -84,9 +84,13 @@ export interface Task {
   checklist_total: number
   checklist_done: number
   comment_count: number
-  source?: 'classroom' | null      // imported from Google Classroom
-  external_url?: string | null     // the assignment in Classroom
+  source?: 'classroom' | 'github' | null  // imported from Google Classroom or GitHub
+  external_url?: string | null     // the assignment in Classroom, the issue or PR on GitHub
+  external?: Record<string, unknown> | null  // details from the source: repo, number, state, course...
 }
+
+export interface GitHubStatus { available: boolean; connected: boolean; login: string | null; project_id: number | null; open: number; private: boolean; last_sync: string | null; error: string | null }
+export interface GitHubSync { added: number; updated: number; done: number; project_id: number; status: GitHubStatus }
 
 export interface ClassroomStatus { available: boolean; auto_available: boolean; auto: boolean; error: string | null; scopes: string[]; aliases: Record<string, string>; linked: number; skipped: number; tasks: number; last_sync: string | null }
 export interface ClassroomCourse { id: string; name: string; section: string; project_id: number | null; skipped: boolean; decided: boolean; suggested_project_id: number | null }

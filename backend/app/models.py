@@ -116,6 +116,7 @@ class Task(Base):
     source: Mapped[str | None] = mapped_column(String(20), nullable=True)
     external_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     external_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    external_meta: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON: repo, number, state, course...
     # Everyone on the task. assignee_id stays as the first (lead) person so older code keeps working.
     assignee_links: Mapped[list["TaskAssignee"]] = relationship(
         cascade="all, delete-orphan", lazy="selectin", order_by="TaskAssignee.position")
@@ -388,4 +389,20 @@ class ClassroomAuth(Base):
     refresh_enc: Mapped[str] = mapped_column(Text)
     connected_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_sync: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+class GitHubAuth(Base):
+    """A person's GitHub connection: their OAuth token (encrypted) and the project their GitHub work goes into."""
+
+    __tablename__ = "github_auth"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    token_enc: Mapped[str] = mapped_column(Text)
+    login: Mapped[str] = mapped_column(String(100), default="")
+    scopes: Mapped[str] = mapped_column(String(300), default="")
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
+    connected_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_sync: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    next_poll: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # GitHub's X-Poll-Interval
+    last_modified: Mapped[str | None] = mapped_column(String(64), nullable=True)  # for If-Modified-Since
     last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)

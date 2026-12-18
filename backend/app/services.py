@@ -4,6 +4,7 @@ Every write goes through here, so permissions, activity log and notifications
 behave the same whether you tap a button or say it out loud.
 """
 
+import json
 import re
 from datetime import datetime, timezone
 
@@ -172,7 +173,23 @@ def task_out(db: Session, t: Task) -> dict:
         "comment_count": db.scalar(select(func.count()).select_from(TaskComment).where(TaskComment.task_id == t.id)) or 0,
         "source": t.source,
         "external_url": t.external_url,
+        "external": _external(t),
     }
+
+
+def _external(t: Task) -> dict | None:
+    """Details from where an imported task came from (GitHub or Classroom), for its row and card."""
+    if not t.source or not t.external_meta:
+        return None
+    try:
+        meta = json.loads(t.external_meta)
+    except ValueError:
+        return None
+    if not isinstance(meta, dict):
+        return None
+    meta.pop("api", None)  # GitHub API links and notification ids stay on the server
+    meta.pop("thread", None)
+    return meta
 
 
 def project_out(db: Session, p: Project, user: User) -> dict:

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { api, type Me } from '../api'
 import { ClassroomSection } from '../Classroom'
+import { GitHubSection } from '../GitHub'
 import { Avatar, I } from '../components'
 import { disablePush, enablePush, isSubscribed, pushPermission } from '../push'
 import { useApp } from '../store'
@@ -44,7 +45,7 @@ export default function Settings() {
   useEffect(() => { api<{ brain: string }>('/api/ai/status').then((r) => setBrain(r.brain)).catch(() => {}) }, [])
   const { me, setMe, toast } = useApp()
   const { hash } = useLocation()
-  // What's new links here with #classroom or #appearance; the Classroom section loads a moment later.
+  // What's new links here with #classroom, #github or #appearance; those sections load a moment later.
   useEffect(() => {
     if (!hash) return
     const t = window.setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350)
@@ -216,6 +217,8 @@ export default function Settings() {
       </section>
 
       <ClassroomSection />
+
+      <GitHubSection />
 
       <AIConnector />
     </main>

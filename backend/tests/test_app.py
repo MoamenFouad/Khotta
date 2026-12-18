@@ -1997,6 +1997,228 @@ def test_classroom_automatic_sync(c, team, monkeypatch):
     assert c.post("/api/classroom/sync", headers=H(ya["token"]), json={}).status_code == 400
 
 
+def test_classroom_card_details(c, team, monkeypatch):
+    """Classroom tasks carry the class, kind of work and points for the new task card (18 Dec 2026)."""
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "google_client_id", "gid.apps")
+    from app import classroom as CR
+    no = team["Nour"]
+    pid = c.post("/api/projects", headers=H(no["token"]), json={"name": "Networks"}).json()["id"]
+    work = {"n1": [{"id": "q1", "title": "Quiz 3: Transport layer", "state": "PUBLISHED", "workType": "SHORT_ANSWER_QUESTION",
+                    "maxPoints": 5}, {"id": "q2", "title": "Read chapter 4", "state": "PUBLISHED"}]}
+    _fake_classroom(monkeypatch, {"tok": ("gid.apps", CR.SCOPES)}, [{"id": "n1", "name": "Computer Networks"}], work, {})
+    c.put("/api/classroom/links", headers=H(no["token"]), json={"links": [{"course_id": "n1", "project_id": pid}]})
+    assert c.post("/api/classroom/sync", headers=H(no["token"]), json={"access_token": "tok"}).json()["added"] == 2
+    tasks = {t["title"]: t for t in c.get(f"/api/projects/{pid}", headers=H(no["token"])).json()["tasks"]}
+    assert tasks["Quiz 3: Transport layer"]["external"] == {"course": "Computer Networks", "type": "SHORT_ANSWER_QUESTION", "points": 5}
+    assert tasks["Read chapter 4"]["external"] == {"course": "Computer Networks", "type": "ASSIGNMENT", "points": None}
+    own = c.post(f"/api/projects/{pid}/tasks", headers=H(no["token"]), json={"title": "Own task"}).json()
+    assert own["external"] is None
+
+
+def _fake_github(monkeypatch, gh):
+    """A stand-in for GitHub's API. gh holds tokens, notification threads, items by path and search results."""
+    from app import github_sync as GH
+    calls = []
+
+    def api(method, url, token, params=None, since=None):
+        calls.append((method, url.replace(GH.API, ""), since))
+        if token not in gh["tokens"]:
+            return 401, {"message": "Bad credentials"}, {}
+        path = url.replace(GH.API, "")
+        if method == "PATCH":
+            gh["read"].append(path)
+            return 205, None, {}
+        if path == "/user":
+            return 200, {"login": gh["tokens"][token], "id": 7}, {}
+        if path == "/notifications":
+            if since and since == gh["modified"]:
+                return 304, None, {"x-poll-interval": "60"}
+            return 200, gh["threads"], {"last-modified": gh["modified"], "x-poll-interval": "60"}
+        if path == "/search/issues":
+            return 200, {"incomplete_results": False, "items": gh["search"]["assign" if "assignee" in params["q"] else "review"]}, {}
+        if path in gh["items"]:
+            return 200, gh["items"][path], {}
+        return 404, {"message": "Not Found"}, {}
+    monkeypatch.setattr(GH, "_api", api)
+    monkeypatch.setattr(GH, "_exchange", lambda code: gh["codes"].get(code, {"error": "bad_verification_code"}))
+    monkeypatch.setattr(GH, "_revoke", lambda tok: gh["revoked"].append(tok))
+    return calls
+
+
+def test_github_connect_sync_and_done(c, team, monkeypatch):
+    """GitHub work that needs you becomes tasks in "GitHub <login>", with pushes, and finishes itself (18 Dec 2026)."""
+    import json
+    from urllib.parse import parse_qs, urlparse
+    from sqlalchemy import select
+    from app import github_sync as GH
+    from app.config import get_settings
+    from app.db import SessionLocal
+    from app.models import GitHubAuth, Task
+    from app.scheduler import run_tick
+    s = get_settings()
+    mo = team["Mo"]
+    A = GH.API
+    issue = lambda repo, n, title, **kw: {"number": n, "title": title, "state": "open", "url": f"{A}/repos/{repo}/issues/{n}",
+                                         "repository_url": f"{A}/repos/{repo}", "html_url": f"https://github.com/{repo}/issues/{n}",
+                                         "user": {"login": "nour-gh"}, "assignees": [], "labels": [], "comments": 0, **kw}
+    i42 = issue("mo/khotta", 42, "Fix login loop on Safari", assignees=[{"login": "mo-gh"}], labels=[{"name": "bug"}],
+                comments=3, milestone={"due_on": "2026-12-30T08:00:00Z"})
+    p57 = {"number": 57, "title": "Add Moodle calendar import", "state": "open", "merged": False, "draft": False,
+           "url": f"{A}/repos/mo/khotta/pulls/57", "html_url": "https://github.com/mo/khotta/pull/57",
+           "base": {"repo": {"full_name": "mo/khotta"}}, "user": {"login": "yassin-gh"},
+           "requested_reviewers": [{"login": "mo-gh"}], "requested_teams": [], "additions": 312, "deletions": 40, "comments": 1}
+    s57 = issue("mo/khotta", 57, "Add Moodle calendar import", user={"login": "yassin-gh"}, pull_request={"merged_at": None})
+    i9 = issue("team/grad", 9, "Pick a chart library")
+    thread = lambda tid, reason, kind, path, at, comment=None, repo="mo/khotta": {
+        "id": tid, "reason": reason, "updated_at": at, "repository": {"full_name": repo},
+        "subject": {"type": kind, "url": A + path, "latest_comment_url": comment and A + comment}}
+    gh = {"tokens": {"tok-1": "mo-gh"}, "codes": {"good": {"access_token": "tok-1", "scope": "notifications,read:user,repo"},
+                                                   "narrow": {"access_token": "tok-1", "scope": "read:user"}},
+          "revoked": [], "read": [], "modified": "Thu, 18 Dec 2026 10:00:00 GMT",
+          "items": {"/repos/mo/khotta/issues/42": i42, "/repos/mo/khotta/pulls/57": p57, "/repos/team/grad/issues/9": i9,
+                    "/repos/team/grad/issues/comments/555": {"user": {"login": "amr-gh"}}},
+          "threads": [thread("1001", "review_requested", "PullRequest", "/repos/mo/khotta/pulls/57", "2026-12-18T10:00:00Z"),
+                      thread("1002", "mention", "Issue", "/repos/team/grad/issues/9", "2026-12-18T10:00:00Z",
+                             "/repos/team/grad/issues/comments/555", "team/grad"),
+                      thread("1003", "subscribed", "Issue", "/repos/mo/khotta/issues/42", "2026-12-18T10:00:00Z"),
+                      thread("1004", "assign", "Release", "/repos/mo/khotta/releases/1", "2026-12-18T10:00:00Z")],
+          "search": {"assign": [i42], "review": [s57]}}
+    calls = _fake_github(monkeypatch, gh)
+    hdr = H(mo["token"])
+
+    # Off until the OAuth App's id and secret are set.
+    assert c.get("/api/github", headers=hdr).json()["available"] is False
+    assert c.post("/api/github/start", headers=hdr).status_code == 400
+    monkeypatch.setattr(s, "github_client_id", "gh-client")
+    monkeypatch.setattr(s, "github_client_secret", "gh-secret")
+    url = c.post("/api/github/start", headers=hdr).json()["url"]
+    q = parse_qs(urlparse(url).query)
+    assert url.startswith(GH.AUTHORIZE_URL) and q["client_id"] == ["gh-client"] and q["scope"] == ["notifications read:user repo"]
+    state = q["state"][0]
+
+    # The callback needs a state Khotta signed, and the notifications permission.
+    r = c.get("/api/github/callback", params={"code": "good", "state": state[:-2] + "xx"})
+    assert r.status_code == 400 and "expired" in r.text
+    assert c.get("/api/github/callback", params={"error": "access_denied", "state": state}).status_code == 400
+    r = c.get("/api/github/callback", params={"code": "narrow", "state": state})
+    assert r.status_code == 400 and "notifications" in r.text
+    assert c.get("/api/github", headers=hdr).json()["connected"] is False
+    r = c.get("/api/github/callback", params={"code": "good", "state": state})
+    assert r.status_code == 200 and "GitHub connected" in r.text and "3 things" in r.text and "postMessage" in r.text
+
+    st = c.get("/api/github", headers=hdr).json()
+    assert st["connected"] and st["login"] == "mo-gh" and st["open"] == 3 and st["private"] is True
+    proj = c.get(f"/api/projects/{st['project_id']}", headers=hdr).json()["project"]
+    assert proj["name"] == "GitHub mo-gh"
+    tasks = {t["title"]: t for t in c.get(f"/api/projects/{st['project_id']}", headers=hdr).json()["tasks"]}
+    assert set(tasks) == {"Fix login loop on Safari", "Add Moodle calendar import", "Pick a chart library"}
+    pr = tasks["Add Moodle calendar import"]
+    assert pr["source"] == "github" and pr["external_url"] == "https://github.com/mo/khotta/pull/57"
+    assert pr["external"]["kind"] == "pr" and pr["external"]["reason"] == "review_requested"
+    assert pr["external"]["by"] == "yassin-gh" and pr["external"]["additions"] == 312 and pr["assignee_ids"] == [mo["id"]]
+    assert "api" not in pr["external"] and "thread" not in pr["external"]  # stays on the server
+    bug = tasks["Fix login loop on Safari"]
+    assert bug["external"]["reason"] == "assign" and bug["external"]["labels"] == ["bug"] and bug["due_at"].startswith("2026-12-30T08:00")
+    assert tasks["Pick a chart library"]["external"]["reason"] == "mention" and tasks["Pick a chart library"]["external"]["by"] == "amr-gh"
+    inbox = c.get("/api/notifications", headers=hdr).json()["items"]
+    assert not any(n["kind"] == "github_new" for n in inbox)  # what came in on connect isn't pushed
+    with SessionLocal() as db:
+        assert "tok-1" not in db.get(GitHubAuth, mo["id"]).token_enc  # stored encrypted
+
+    # Sync Now asks GitHub with If-Modified-Since; nothing new means nothing changes.
+    calls.clear()
+    out = c.post("/api/github/sync", headers=hdr).json()
+    assert out["added"] == 0 and ("GET", "/notifications", gh["modified"]) in calls
+
+    # Opening the app checks at most once a minute; a new assignment arrives as a task and a push.
+    assert c.post("/api/github/refresh", headers=hdr).json()["ran"] is False
+    i77 = issue("mo/khotta", 77, "Dark mode contrast on Study", assignees=[{"login": "mo-gh"}])
+    gh["items"]["/repos/mo/khotta/issues/77"] = i77
+    gh["threads"] = [thread("1005", "assign", "Issue", "/repos/mo/khotta/issues/77", "2026-12-18T11:00:00Z")]
+    gh["search"]["assign"] = [i42, i77]
+    gh["modified"] = "Thu, 18 Dec 2026 11:00:00 GMT"
+    with SessionLocal() as db:
+        a = db.get(GitHubAuth, mo["id"])
+        a.last_sync, a.next_poll = utcnow() - timedelta(minutes=2), None
+        db.commit()
+    assert c.post("/api/github/refresh", headers=hdr).json() == {"ran": True, "added": 1}
+    inbox = c.get("/api/notifications", headers=hdr).json()["items"]
+    assert inbox[0]["kind"] == "github_new" and inbox[0]["title"] == "Assigned to you" and "khotta #77" in inbox[0]["body"]
+
+    # Merged on GitHub, or unassigned: the cron marks them done. The mention stays until it closes.
+    p57.update(state="closed", merged=True)
+    i42["assignees"] = []
+    gh["search"] = {"assign": [i77], "review": []}
+    with SessionLocal() as db:
+        a = db.get(GitHubAuth, mo["id"])
+        assert run_tick(db)["github"] == 0  # checked just now
+        a.last_sync, a.next_poll = utcnow() - timedelta(minutes=11), None
+        db.commit()
+        assert run_tick(db)["github"] == 1
+    tasks = {t["title"]: t for t in c.get(f"/api/projects/{st['project_id']}", headers=hdr).json()["tasks"]}
+    assert tasks["Add Moodle calendar import"]["status"] == "done" and tasks["Add Moodle calendar import"]["external"]["state"] == "merged"
+    assert tasks["Fix login loop on Safari"]["status"] == "done"
+    assert tasks["Pick a chart library"]["status"] == "todo" and tasks["Dark mode contrast on Study"]["status"] == "todo"
+
+    # Assigned again later: a newer notification opens the task again.
+    i42["assignees"] = [{"login": "mo-gh"}]
+    gh["threads"] = [thread("1006", "assign", "Issue", "/repos/mo/khotta/issues/42", "2026-12-18T12:00:00Z")]
+    gh["search"]["assign"] = [i42, i77]
+    gh["modified"] = "Thu, 18 Dec 2026 12:00:00 GMT"
+    c.post("/api/github/sync", headers=hdr)
+    t42 = next(t for t in c.get(f"/api/projects/{st['project_id']}", headers=hdr).json()["tasks"] if t["title"] == "Fix login loop on Safari")
+    assert t42["status"] == "todo"
+
+    # Ticking a GitHub task in Khotta marks its notification read on GitHub.
+    t77 = next(t for t in c.get(f"/api/projects/{st['project_id']}", headers=hdr).json()["tasks"] if t["title"] == "Dark mode contrast on Study")
+    c.patch(f"/api/tasks/{t77['id']}", headers=hdr, json={"status": "done"})
+    assert gh["read"] == ["/notifications/threads/1005"]
+
+    # GitHub stops accepting the token: errors are never 401 (the app signs out on 401), and the cron tells you.
+    gh["tokens"] = {}
+    assert c.post("/api/github/sync", headers=hdr).status_code == 409
+    assert c.get("/api/github", headers=hdr).json()["connected"] is False
+    gh["tokens"] = {"tok-1": "mo-gh"}
+    url = c.post("/api/github/start", headers=hdr).json()["url"]
+    c.get("/api/github/callback", params={"code": "good", "state": parse_qs(urlparse(url).query)["state"][0]})
+    assert c.get("/api/github", headers=hdr).json()["project_id"] == st["project_id"]  # same project again
+    gh["tokens"] = {}
+    with SessionLocal() as db:
+        a = db.get(GitHubAuth, mo["id"])
+        a.last_sync, a.next_poll = utcnow() - timedelta(minutes=11), None
+        db.commit()
+        run_tick(db)
+        assert db.get(GitHubAuth, mo["id"]) is None
+    assert c.get("/api/notifications", headers=hdr).json()["items"][0]["title"] == "Reconnect GitHub"
+
+    # Disconnect revokes the token at GitHub and keeps the project and its tasks.
+    gh["tokens"] = {"tok-1": "mo-gh"}
+    url = c.post("/api/github/start", headers=hdr).json()["url"]
+    c.get("/api/github/callback", params={"code": "good", "state": parse_qs(urlparse(url).query)["state"][0]})
+    r = c.delete("/api/github/connect", headers=hdr)
+    assert r.json()["connected"] is False and gh["revoked"] == ["tok-1"]
+    assert c.get(f"/api/projects/{st['project_id']}", headers=hdr).status_code == 200
+    with SessionLocal() as db:
+        meta = json.loads(db.scalar(select(Task).where(Task.source == "github").limit(1)).external_meta)
+        assert meta["api"].startswith(GH.API)  # the server keeps what it needs to check the item later
+
+
+def test_imported_task_design_in_the_app():
+    """Imported tasks show where they came from: a source line in rows, a source card in the sheet (18 Dec 2026)."""
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[2] / "frontend" / "src"
+    source = (src / "Source.tsx").read_text(encoding="utf-8")
+    assert "Open on GitHub" in source and "Open in Classroom" in source
+    for state in ("Merged", "Draft", "Closed", "Missing", "Turned in"):
+        assert f"'{state}'" in source
+    assert "sourceBits(task)" in (src / "components.tsx").read_text(encoding="utf-8")
+    assert "<SourceCard" in (src / "TaskSheet.tsx").read_text(encoding="utf-8")
+    assert "<GitHubSection />" in (src / "pages" / "Settings.tsx").read_text(encoding="utf-8")
+    assert "/api/github/refresh" in (src / "store.tsx").read_text(encoding="utf-8")
+
+
 def test_sheets_drag_down_to_close():
     """Every sheet closes like an iPhone sheet: drag it down past a threshold or flick it (13 Dec 2026)."""
     from pathlib import Path

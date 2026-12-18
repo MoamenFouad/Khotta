@@ -47,7 +47,8 @@ tasks, sets owners, deadlines and dependencies, and reminds everyone with push n
 
 Environment variable names are in `backend/app/config.py` (for example `DATABASE_URL`, `AI_API_KEY`,
 `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `INVITE_CODE`,
-`JWT_SECRET`, `CRON_SECRET`, `ROASTS_ENABLED`, `DEFAULT_TIMEZONE`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APPLE_CLIENT_ID`).
+`JWT_SECRET`, `CRON_SECRET`, `ROASTS_ENABLED`, `DEFAULT_TIMEZONE`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APPLE_CLIENT_ID`,
+`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`).
 
 ## Code map
 
@@ -56,7 +57,8 @@ backend/app/
   models.py        tables: workspace, user, project, member, task, task_assignees, dependency,
                    checklist, comment, chat, attachment, pending action, notification, reminder log, photo,
                    group message, group read, chat media and group reaction (project group chats), nudge,
-                   material and material chunk (course slides for Study), classroom link (Google Classroom class to project), classroom auth (encrypted refresh token)
+                   material and material chunk (course slides for Study), classroom link (Google Classroom class to project), classroom auth (encrypted refresh token),
+                   github auth (encrypted GitHub token and the person's GitHub project)
   services.py      business rules: permissions, tasks, assignees, activity log, notifications
   ai.py            assistant: context, tools (TOOLS), approval flow, plan check, reply tidying
   architect.py     "plan a project from an idea": design call, then deterministic scheduling
@@ -64,6 +66,7 @@ backend/app/
   claude.py        Anthropic Messages API adapter (only used when ANTHROPIC_API_KEY is set)
   files.py         reads attached PDF, Word, PowerPoint, text and images for the assistant
   github.py        reads public repos (README, tree, issues) for planning
+  github_sync.py   your GitHub: assigned issues, review requests and mentions as tasks, done when finished there
   scheduler.py     run_tick: task reminders, project deadlines, morning brief, regular reminders, roasts
   roast.py, roast_lines.py   hand-written Franko roasts (paused, see below)
   push.py          notify() saves to the inbox and sends Web Push
@@ -77,7 +80,7 @@ backend/app/
   nudges.py        nudge a teammate about a task, once a day per task and person
   whatsnew.py      LATEST: the newest What's new release id; which release each person has seen
   migrate.py       forward-only column migrations and backfills
-  routers/         auth_routes, projects, team, photos, chats, study, classroom, assistant, notifications, mcp (AI connector)
+  routers/         auth_routes, projects, team, photos, chats, study, classroom, github_routes, assistant, notifications, mcp (AI connector)
 backend/tests/test_app.py   all backend tests (pytest)
 frontend/src/
   pages/           Today, Projects, ProjectBoard, Study, Chats, GroupChat, ChatInfo, Team, Assistant, Inbox, Profile, Settings, Login,
@@ -90,6 +93,8 @@ frontend/src/
   realtime.ts      the app's WebSocket: reconnects with backoff, onLive() listeners, sendTyping()
   social.ts        loads Google's and Apple's sign-in scripts and buttons, returns the ID token; classroomToken() and classroomCode() for Classroom
   Classroom.tsx    Settings section for Google Classroom and the class to project picker
+  GitHub.tsx       Settings section for GitHub (connect, Check Now, disconnect)
+  Source.tsx       imported tasks: the row's source line and the task sheet's source card (GitHub, Classroom)
   whatsNew.ts      What's new releases (words, dates, where each feature lives); WhatsNew.tsx draws the slides and the page
   theme.ts         Appearance choice (System, Light, Dark)
   covers.ts        default project covers (SVG, seeded by project id)
@@ -230,6 +235,35 @@ frontend/src/
   assignee. Each sync updates title and due date; TURNED_IN or RETURNED marks only that person's part
   done and RECLAIMED_BY_STUDENT reopens it. Work deleted in Classroom leaves the task alone. A
   university Google Workspace admin may have to trust the client id. `GET /api/classroom` is the status.
+  Classroom tasks keep the class name, work type and points in `external_meta` for their card.
+- **GitHub.** Settings shows a GitHub section when `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (a
+  GitHub OAuth App, callback `https://khotta.onrender.com/api/github/callback`) are set (`GitHub.tsx`).
+  It's an OAuth App because GitHub's notifications API takes no GitHub App or fine-grained token. Connect
+  opens GitHub from `POST /api/github/start` (scopes `notifications read:user repo`, a state signed with a
+  key from `JWT_SECRET`, good for 15 minutes); GitHub returns to `GET /api/github/callback`, which needs no
+  Khotta sign-in (the state says who), swaps the code, stores the token encrypted in `github_auth`, makes
+  the project "GitHub <login>" (or finds the one from last time), syncs, and shows a page that tells the
+  app (`postMessage`) and closes; the Settings section also reloads when the app comes back to the front.
+  A sync (`github_sync.sync`) reads unread notifications with `If-Modified-Since` and turns reasons
+  assign, review_requested, mention, team_mention and approval_requested on issues and PRs into tasks
+  (`source` "github", `external_id` "owner/repo#n", `external_url`, `external_meta`: repo, number, kind,
+  state, reason, who, labels, size; the API link and notification id never leave the server). Two
+  searches (open and assigned to you, open PRs waiting for your review) bring in what was already open;
+  a task whose item drops out is looked up once and marked done if it was closed, merged, reviewed or
+  unassigned. Mentions are done when the item closes (checked every 6 hours) or when you tick them. A
+  newer notification reopens a done task. Ticking a GitHub task (`PATCH /api/tasks/{id}` with status done)
+  marks its notification read on GitHub. Milestone due dates become due dates. Checks: the cron tick
+  (`github_sync.auto_sync`, each person at most every 10 minutes and after GitHub's `X-Poll-Interval`) and
+  opening the app (`POST /api/github/refresh`, at most once a minute); both push "Review requested",
+  "Assigned to you" or "@x mentioned you" for new ones, the first sync after connecting doesn't. Check
+  Now is `POST /api/github/sync`; Disconnect (`DELETE /api/github/connect`) revokes the grant at GitHub
+  and keeps the project. If GitHub refuses the token (401) the connection is dropped, the answer is 409
+  (never 401) and the cron sends "Reconnect GitHub". `GET /api/github` is the status.
+- **Imported tasks look different.** `Source.tsx`: a row shows a small glyph (issue, pull request, @ or
+  the Classroom board) and what it is ("Review requested, Khotta #57", "Assignment, 10 pts") instead of
+  "You"; the task sheet shows a source card under the title with the repo or class, the number or kind
+  and points, a state pill (Open, Draft, Merged, Closed; Assigned, Missing when late, Turned in when your
+  part is done), who asked, size and labels, and Open on GitHub or Open in Classroom. API field `external`.
 - **Nudge.** Anyone in the project can nudge someone on a task who hasn't finished their part
   (`POST /api/tasks/{id}/nudge {user_id}`, `nudges.py`): from the task sheet's progress card or the
   Today countdown card. One nudge per task and person a day, whoever sends it (429 after that;

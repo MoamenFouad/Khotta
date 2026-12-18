@@ -16,6 +16,7 @@ few hours and tells people about new deadlines. Disconnect revokes the token at 
 
 import base64
 import hashlib
+import json
 import logging
 from datetime import datetime, timedelta
 
@@ -187,6 +188,13 @@ def save_links(db: Session, user: User, items: list[dict]) -> None:
 
 # ---------- sync ----------
 
+def _meta(course: dict, cw: dict) -> str:
+    """What the task card shows about the coursework: class, kind and points. Submission state is per person."""
+    pts = cw.get("maxPoints")
+    return json.dumps({"course": (course.get("name") or "")[:200], "type": cw.get("workType") or "ASSIGNMENT",
+                       "points": pts if isinstance(pts, (int, float)) and pts > 0 else None})
+
+
 def _apply(db: Session, user: User, pid: int, course: dict, cw: dict, sub_state: str | None, now: datetime,
            counts: dict) -> None:
     due = due_of(cw)
@@ -200,6 +208,7 @@ def _apply(db: Session, user: User, pid: int, course: dict, cw: dict, sub_state:
         desc = (cw.get("description") or "").strip()[:2000]
         t = S.create_task(db, user, pid, title, description=desc, due_at=due, assignee_ids=[user.id])
         t.source, t.external_id, t.external_url = "classroom", cid, url
+        t.external_meta = _meta(course, cw)
         counts["added"] += 1
         counts["new"].append(t)
     else:
@@ -210,6 +219,7 @@ def _apply(db: Session, user: User, pid: int, course: dict, cw: dict, sub_state:
             t.due_at, changed = due, True
         if url and t.external_url != url:
             t.external_url = url
+        t.external_meta = _meta(course, cw)
         if user.id not in t.assignee_ids:
             if t.status == "done":  # finished by the others so far: keep their parts done, yours starts open
                 for a in t.assignee_links:

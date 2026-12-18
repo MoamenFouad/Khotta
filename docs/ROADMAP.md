@@ -86,6 +86,10 @@ Claude key, photos of briefs can't be read. PDFs and slides are fine.
 - Google Classroom: built. Sync button, plus automatic sync every 3 hours once `GOOGLE_CLIENT_SECRET`
   is set and the Google app is published (test users' tokens expire after 7 days). Imports everything
   published: overdue, turned in and undated work. Next: class materials into Study.
+- GitHub: built (18 Dec). Connect GitHub in Settings: assigned issues, review requests and mentions
+  become tasks in your own "GitHub <login>" project with a push, and finish themselves when closed,
+  merged or reviewed. Needs a GitHub OAuth App and `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` on Render.
+  Next: send a repo's items to a squad project instead, like Classroom classes.
 - Calendar out: a private `.ics` link so tasks show up in the iPhone Calendar.
 - Paste from WhatsApp in the Khotta chat too (it already works in group chats).
 

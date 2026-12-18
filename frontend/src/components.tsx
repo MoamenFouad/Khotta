@@ -3,6 +3,7 @@ import type { Task } from './api'
 import { projectCover } from './covers'
 import { useApp } from './store'
 import { PRIORITY_LABEL, dueState, initials, rowDue } from './util'
+import { sourceBits } from './Source'
 
 const AVATAR_TONES = ['#2F9E64', '#4A63A8', '#C9822B', '#B4546A', '#8E6CC0', '#3D8EA0']
 export const personColor = (id: number) => AVATAR_TONES[(Math.max(id, 1) - 1) % AVATAR_TONES.length]
@@ -206,11 +207,13 @@ export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blo
   const dueText = task.due_at ? rowDue(task.due_at) : ''
   const locked = task.blocked && !done
   const name = (id: number) => (id === me?.id ? 'You' : (people[id]?.name || 'Someone').split(' ')[0])
+  const src = sourceBits(task)
   const bits: string[] = []
+  if (src && !locked) bits.push(src.text)
   if (locked) bits.push(waitsFor ? `After ${waitsFor}` : 'Waiting on another task')
   else {
-    if (showAssignee || rich) bits.push(ids.length === 0 ? 'No one yet' : shared ? `${task.done_ids?.length || 0} of ${ids.length} done` : name(ids[0]))
-    if (projectName) bits.push(projectName)
+    if ((showAssignee || rich) && !(src && !shared)) bits.push(ids.length === 0 ? 'No one yet' : shared ? `${task.done_ids?.length || 0} of ${ids.length} done` : name(ids[0]))
+    if (projectName && task.source !== 'github') bits.push(projectName)
     if (task.status === 'in_progress' && !done) bits.push('in progress')
     if (task.status === 'review' && !done) bits.push('in review')
     if (shared && !showAssignee && !rich && task.status !== 'done') bits.push(`${task.done_ids?.length || 0} of ${ids.length} done`)
@@ -235,7 +238,8 @@ export function TaskRow({ task, onOpen, onToggle, projectName, showAssignee, blo
         <span className="task-title" dir="auto">{task.title}{hot && !done && <span className="hot" aria-label={`${PRIORITY_LABEL[task.priority]} priority`}> !</span>}</span>
         {sub && (
           <span className="task-sub">
-            {(showAssignee || rich) && !locked && ids.length > 0 && <AvatarStack ids={ids} size={18} max={3} doneIds={task.status === 'done' ? [] : task.done_ids} />}
+            {src && !locked && src.icon}
+            {(showAssignee || rich) && !locked && ids.length > 0 && !(src && !shared) && <AvatarStack ids={ids} size={18} max={3} doneIds={task.status === 'done' ? [] : task.done_ids} />}
             {locked && <I.lock size={12} />}
             <span className="sub-text" dir="auto">{sub.charAt(0).toUpperCase() + sub.slice(1)}</span>
           </span>

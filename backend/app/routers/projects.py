@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import github_sync as GH
 from .. import nudges as N
 from .. import planning
 from .. import services as S
@@ -162,8 +163,11 @@ def create_task(project_id: int, body: TaskIn, user: User = Depends(current_user
 
 @router.patch("/tasks/{task_id}")
 def patch_task(task_id: int, body: TaskPatch, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    t = S.update_task(db, user, task_id, **body.model_dump(exclude_unset=True))
+    fields = body.model_dump(exclude_unset=True)
+    t = S.update_task(db, user, task_id, **fields)
     db.commit()
+    if fields.get("status") == "done" and t.source == "github":
+        GH.mark_read(db, user, t)  # ticked here: the GitHub notification is read too
     return S.task_out(db, t)
 
 

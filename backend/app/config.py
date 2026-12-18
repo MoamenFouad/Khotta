@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     ai_vision_model: str = "meta-llama/llama-4-scout-17b-16e-instruct"
     # Optional: lets the assistant read GitHub repos past the 60-an-hour anonymous limit
     github_token: str = ""
+    # A GitHub OAuth App (callback /api/github/callback). Both set: people can connect their GitHub and get
+    # issues assigned to them, review requests and mentions as tasks.
+    github_client_id: str = ""
+    github_client_secret: str = ""
 
     # Web push (generate with: python -m app.gen_vapid)
     vapid_public_key: str = ""

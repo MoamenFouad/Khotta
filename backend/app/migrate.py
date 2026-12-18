@@ -40,6 +40,7 @@ COLUMNS = [
     ("tasks", "source", "VARCHAR(20)"),
     ("tasks", "external_id", "VARCHAR(64)"),
     ("tasks", "external_url", "VARCHAR(500)"),
+    ("tasks", "external_meta", "TEXT"),
     ("users", "whats_new_seen", "VARCHAR(20)"),
 ]
 
